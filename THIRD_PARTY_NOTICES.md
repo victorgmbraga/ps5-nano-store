@@ -24,7 +24,7 @@ Build profiles under `profiles/*.json` download pinned, unmodified upstream ELF 
 
 ## Embedded Profile Payloads (Downloaded at Build Time)
 
-> Note: `kstuff-ng`, `ShadowMountPlus`, and `nanoDNS` (`WKKS00001` **Nano JB** variants) are built and published in the companion repository [victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb) (see its `THIRD_PARTY_NOTICES.md`). **Nano Store** downloads those verified release ELFs directly from `victorgmbraga/ps5-nano-jb`.
+> Note: `kstuff-ng`, `ShadowMountPlus`, and `nanoDNS` (the unified `WKKS00001` **Nano JB** shortcut) are built and published in the companion repository [victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb) (see its `THIRD_PARTY_NOTICES.md`). **Nano Store** downloads that verified release ELF directly from `victorgmbraga/ps5-nano-jb`.
 
 ### `ps5-linux` (`profiles/ps5-linux.json`)
 - **Upstream & Corresponding Source:** [VivaLaVent/ps5-bazzite-deck](https://github.com/VivaLaVent/ps5-bazzite-deck) (`loader/`, building [ps5-linux/ps5-linux-loader](https://github.com/ps5-linux/ps5-linux-loader) `14276a7` with `0BSD`-licensed patches)

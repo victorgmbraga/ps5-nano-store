@@ -366,6 +366,10 @@
       gap: 14px;
     }
 
+    .grid-variants.single {
+      grid-template-columns: minmax(0, 560px);
+    }
+
     .grid-apps {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
@@ -641,9 +645,9 @@
       <section class="section" id="variantsSection">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Nano JB Variant (Games Tab &middot; WKKS00001)</h2>
-            <p class="section-desc">
-              Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. All variants install as <strong>Nano JB</strong> (<code>WKKS00001</code>, Games tab 1st slot, RAM-only auto-hide). Pick one to install or switch, or leave unselected.
+            <h2 class="section-title" id="variantsTitle">Nano JB (Games Tab &middot; WKKS00001)</h2>
+            <p class="section-desc" id="variantsDesc">
+              Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. Unified jailbreak shortcut (<code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code>, Games tab 1st slot, RAM-only auto-hide, auto DNS <code>127.0.0.1</code>).
             </p>
           </div>
           <div class="section-tools" id="variantTools"></div>
@@ -702,6 +706,7 @@
     var ICON_URI_CACHE = {};
 
     var VARIANT_LABELS = {
+      'nano-jb': 'Nano JB',
       'kstuff-ng': 'Nano JB — kstuff-ng',
       'kstuff-shadowmount': 'Nano JB — kstuff-ng + ShadowMountPlus',
       'kstuff-shadowmount-nanodns': 'Nano JB — kstuff-ng + ShadowMountPlus + nanoDNS'
@@ -799,7 +804,8 @@
     }
 
     function isVariantProfile(p) {
-      return p.id === 'kstuff-ng' || p.variant_of === 'kstuff-ng' || p.title_id === 'WKKS00001';
+      return p.id === 'nano-jb' || p.id === 'kstuff-ng' ||
+             p.variant_of === 'kstuff-ng' || p.title_id === 'WKKS00001';
     }
 
     function isBusy() {
@@ -1024,7 +1030,8 @@
           }
           if (isBusy()) return;
           var id = this.getAttribute('data-profile');
-          var radio = this.getAttribute('data-radio') === '1';
+          var isJbCard = this.closest && this.closest('#variantsGrid') !== null;
+          var radio = isJbCard || this.getAttribute('data-radio') === '1';
           state.confirmUninstallTid = null;
           if (radio) {
             state.selectedVariant = (state.selectedVariant === id) ? null : id;
@@ -1084,12 +1091,26 @@
 
       var varSec = document.getElementById('variantsSection');
       var varGrid = document.getElementById('variantsGrid');
+      var varTitle = document.getElementById('variantsTitle');
+      var varDesc = document.getElementById('variantsDesc');
       if (variants.length > 0) {
+        var multiVariant = variants.length > 1;
         varSec.classList.remove('hidden');
+        varGrid.className = multiVariant ? 'grid-variants' : 'grid-variants single';
+        if (varTitle) {
+          varTitle.innerHTML = multiVariant
+            ? 'Nano JB Variant (Games Tab &middot; WKKS00001)'
+            : 'Nano JB (Games Tab &middot; WKKS00001)';
+        }
+        if (varDesc) {
+          varDesc.innerHTML = multiVariant
+            ? 'Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. All variants install as <strong>Nano JB</strong> (<code>WKKS00001</code>, Games tab 1st slot, RAM-only auto-hide). Pick one to install or switch, or leave unselected.'
+            : 'Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. Unified jailbreak shortcut (<code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code>, Games tab 1st slot, RAM-only auto-hide, auto DNS <code>127.0.0.1</code>).';
+        }
         var varHtml = [];
         for (var v = 0; v < variants.length; v++) {
           var vp = variants[v];
-          varHtml.push(buildCardHtml(vp, true, state.selectedVariant === vp.id, s.jb_version || s.release_version));
+          varHtml.push(buildCardHtml(vp, multiVariant, state.selectedVariant === vp.id, s.jb_version || s.release_version));
         }
         varGrid.innerHTML = varHtml.join('');
         bindCardInteractions(varGrid);
@@ -1216,7 +1237,7 @@
     function fetchStatus() {
       if (isDemo) {
         state.status = buildDemoStatus();
-        state.selectedVariant = 'kstuff-shadowmount';
+        state.selectedVariant = 'nano-jb';
         state.selectedApps = { 'ftpsrv': true, 'web-file-manager': true };
         renderAll();
         return;
@@ -1332,24 +1353,22 @@
 
     function buildDemoStatus() {
       return {
-        manager_version: '1',
+        manager_version: '2',
         manifest_state: 'ready',
         manifest_error: '',
-        release_version: '1',
-        release_tag: 'v1',
-        jb_version: '7',
-        jb_tag: 'v7',
+        release_version: '2',
+        release_tag: 'v2',
+        jb_version: '8',
+        jb_tag: 'v8',
         generated_at: '2026-12-23T00:00:00Z',
         installed_count: 4,
         updates_count: 2,
         profiles: [
-          { id: 'kstuff-ng', variant_of: '', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05', release_version: '7', release_tag: 'v7', repo: 'victorgmbraga/ps5-nano-jb', size: 1940000, installed: true, title_installed: true, legacy: false, installed_version: '6', update_available: true },
-          { id: 'kstuff-shadowmount', variant_of: 'kstuff-ng', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13', release_version: '7', release_tag: 'v7', repo: 'victorgmbraga/ps5-nano-jb', size: 2210000, installed: false, title_installed: true, legacy: false, installed_version: '', update_available: false },
-          { id: 'kstuff-shadowmount-nanodns', variant_of: 'kstuff-ng', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1)', release_version: '7', release_tag: 'v7', repo: 'victorgmbraga/ps5-nano-jb', size: 2480000, installed: false, title_installed: true, legacy: false, installed_version: '', update_available: false },
-          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v1)', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 2650000, installed: true, title_installed: true, legacy: false, installed_version: '1', update_available: false },
-          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4-PRE3.1', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 3650000, installed: true, title_installed: true, legacy: false, installed_version: '1', update_available: false },
-          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 540000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
-          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 510000, installed: true, title_installed: true, legacy: false, installed_version: '1', update_available: false }
+          { id: 'nano-jb', variant_of: '', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1, installs Nano Store)', release_version: '8', release_tag: 'v8', repo: 'victorgmbraga/ps5-nano-jb', size: 4250000, installed: true, title_installed: true, legacy: false, installed_version: '7', update_available: true },
+          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v2)', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 1865000, installed: true, title_installed: true, legacy: false, installed_version: '2', update_available: false },
+          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4-PRE3.1', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 4519000, installed: true, title_installed: true, legacy: false, installed_version: '2', update_available: false },
+          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
+          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: false, installed_version: '2', update_available: false }
         ],
         local_installed: [],
         job: { running: false, action: '', stage: '', total: 0, completed: 0, failed: 0, current_index: 0, current_id: '', current_name: '', bytes_done: 0, bytes_total: 0, summary: '', results: [] }

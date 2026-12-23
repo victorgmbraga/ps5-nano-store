@@ -17,6 +17,7 @@ ICON_MAP = {
     "icon": "assets/icon.svg",
     "nano-store": "assets/nano-store-icon.svg",
     "nano-manager": "assets/nano-store-icon.svg",
+    "nano-jb": "assets/kstuff-ng-icon.svg",
     "kstuff-ng": "assets/kstuff-ng-icon.svg",
     "kstuff-shadowmount": "assets/kstuff-ng-icon.svg",
     "kstuff-shadowmount-nanodns": "assets/kstuff-ng-icon.svg",

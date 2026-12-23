@@ -16,7 +16,7 @@ WebKit exploits are usually loaded by pointing your PS5's DNS at a third-party s
 
 **PS5 Nano Store** combines an on-console online catalog (**Nano Store**) with a curated suite of lightweight, single-purpose offline homescreen shortcuts:
 
-- **One store for everything.** Launch **Nano Store** directly from your PS5 homescreen (or via a single ELF) to browse, install, batch-update, or uninstall both **Nano Store** utility shortcuts and **[PS5 Nano JB](https://github.com/victorgmbraga/ps5-nano-jb)** jailbreak variants over verified HTTPS — with automatic migration of legacy `ps5-nano-loader` / **Nano Manager** installs.
+- **One store for everything.** Launch **Nano Store** directly from your PS5 homescreen (or via a single ELF) to browse, install, batch-update, or uninstall both **Nano Store** utility shortcuts and **[PS5 Nano JB](https://github.com/victorgmbraga/ps5-nano-jb)** over verified HTTPS — with automatic migration of legacy `ps5-nano-loader` / **Nano Manager** installs.
 - **Self-contained cache, no third-party DNS.** After a one-time install, each shortcut's files live in the console's local HTML5 AppCache. No external host is needed.
 - **Fully offline after setup.** Once installed, launch any utility shortcut directly from your PS5 homescreen — no PC, DNS server, or internet connection required (Wobkot Relapse runs fully offline).
 - **Silent, one-shot execution.** Each shortcut embeds a pinned, SHA-256-verified ELF payload. Opening it runs the WebKit exploit on a blank screen, spawns the payload in its own process, applies a RAM-only `SceShellCore` crash guard, and returns automatically to Home. For Web UI apps (**Nano Store**, **File Manager**, and **Web Server**), the same single shortcut acts as both launcher and web-interface opener: if the daemon is not running yet it runs the exploit, suppresses duplicate upstream shortcuts (`FMGR88888` / `FAKE00000`), and opens the Web UI; on subsequent launches in the same boot it detects the running loopback server and jumps straight to the Web UI without re-running the exploit.
@@ -26,8 +26,8 @@ WebKit exploits are usually loaded by pointing your PS5's DNS at a third-party s
 
 ## Included Shortcuts (Profiles)
 
-> **Looking for the `kstuff-ng` / `ShadowMountPlus` / `nanoDNS` jailbreak shortcut (`WKKS00001`, Games tab)?**
-> It lives in its dedicated companion repository: **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)** (with direct PS5 User's Guide DNS installation at `147.224.218.57`, **Nano JB** homescreen label, and automatic `127.0.0.1` DNS setup for `nanoDNS`). **Nano Store** pulls the latest **Nano JB** variants automatically from `victorgmbraga/ps5-nano-jb` releases so everything is managed in one place.
+> **Looking for the `kstuff-ng` + `ShadowMountPlus` + `nanoDNS` jailbreak shortcut (`WKKS00001`, Games tab)?**
+> It lives in its dedicated companion repository: **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)** (direct PS5 User's Guide DNS installation at `147.224.218.57`, **Nano JB** homescreen label, automatic `127.0.0.1` DNS setup for `nanoDNS`, and automatic **Nano Store** installation!). **Nano Store** pulls the latest **Nano JB** release automatically from `victorgmbraga/ps5-nano-jb` so everything stays up to date in one place.
 
 Pre-built **Nano Store** binaries (`nano-store_vN.elf`, `nano-store-shortcut_vN.elf`) and individual Media-tab utility installer ELFs (`nano-store-<profile>_vN.elf`) are published on the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page:
 
@@ -112,12 +112,12 @@ Pre-built **Nano Store** binaries (`nano-store_vN.elf`, `nano-store-shortcut_vN.
   </tr>
 </table>
 
-### Nano JB Variants (`WKKS00001`) — Maintained in [`ps5-nano-jb`](https://github.com/victorgmbraga/ps5-nano-jb)
+### Nano JB (`WKKS00001`) — Maintained in [`ps5-nano-jb`](https://github.com/victorgmbraga/ps5-nano-jb)
 
-The three `WKKS00001` jailbreak variants (`kstuff-ng`, `kstuff-shadowmount`, and `kstuff-shadowmount-nanodns`) are built and released exclusively in **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)** (all install as **Nano JB** in the Games tab 1st slot with RAM-only auto-hide, plus automatic `127.0.0.1` DNS configuration on the `nanoDNS` combo). You can install or update them either:
+**Nano JB** is a unified, all-in-one jailbreak shortcut (`kstuff-ng` + `ShadowMountPlus` + `nanoDNS`, Games tab 1st slot, RAM-only auto-hide, automatic `127.0.0.1` DNS configuration) built and released in **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)**. Installing **Nano JB** automatically installs **Nano Store** (`WKMG00001`) as well when not already installed or up to date. You can install or update **Nano JB** either:
 - directly inside **Nano Store** (which fetches `ps5-nano-jb`'s `manifest.json` automatically alongside `ps5-nano-store`),
-- via the public closed DNS (`147.224.218.57`) from your PS5's **User's Guide**, or
-- by downloading `nano-jb-<variant>_vN.elf` from [ps5-nano-jb Releases](https://github.com/victorgmbraga/ps5-nano-jb/releases).
+- via the public closed DNS (`147.224.218.57`) from your PS5's **User's Guide** *(installs both Nano JB and Nano Store in one shot)*, or
+- by downloading `nano-jb_vN.elf` from [ps5-nano-jb Releases](https://github.com/victorgmbraga/ps5-nano-jb/releases).
 
 <details>
 <summary><i>Full profile &amp; release ELF reference (`ps5-nano-store`)</i></summary>
@@ -152,14 +152,14 @@ Send a single ELF to your PS5 to install, update, or uninstall any shortcut dire
 1. Download `nano-store-shortcut_vN.elf` (installs the permanent **Nano Store** homescreen shortcut `WKMG00001` in the **Media** tab so you can launch it anytime without a PC; cleanly replaces any previous **Nano Manager** tile) or `nano-store_vN.elf` (runs **Nano Store** immediately without installing) from the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page.
 2. Send it to your PS5 using your existing payload loader (for example `elfldr`).
 3. Launch **Nano Store** (`http://127.0.0.1:18199/`). It fetches the latest release catalogs (`manifest.json`) from both **[ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)** and **`ps5-nano-store`** over verified HTTPS and scans already-installed shortcuts under `/user/app/`:
-   - **Install:** pick your **Nano JB** variant (`WKKS00001`, sourced from `ps5-nano-jb`) and/or any Media-tab utility shortcuts, then select **Install Selected**.
-   - **Update Installed:** batch-updates every installed shortcut (including legacy `ps5-nano-loader` / **Nano Manager** installs) to the latest release from its respective repository while preserving your chosen **Nano JB** variant.
+   - **Install:** select **Nano JB** (`WKKS00001`, sourced from `ps5-nano-jb`) and/or any Media-tab utility shortcuts, then select **Install Selected**.
+   - **Update Installed:** batch-updates every installed shortcut (including legacy `ps5-nano-loader` / **Nano Manager** / retired `kstuff-*` variant installs) to the latest release from its respective repository.
    - **Uninstall:** removes any managed **Nano Store** / **Nano JB** shortcut (also works offline).
 4. **Reboot once**, then launch your shortcuts from the PS5 homescreen.
 
 ### Option B: Individual Profile Installer *(Offline)*
 
-1. Download the desired `nano-store-<profile>_vN.elf` (for example `nano-store-elfldr_vN.elf`) from the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page — or `nano-jb-<variant>_vN.elf` from [ps5-nano-jb Releases](https://github.com/victorgmbraga/ps5-nano-jb/releases).
+1. Download the desired `nano-store-<profile>_vN.elf` (for example `nano-store-elfldr_vN.elf`) from the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page — or `nano-jb_vN.elf` from [ps5-nano-jb Releases](https://github.com/victorgmbraga/ps5-nano-jb/releases).
 2. Send it to your PS5 using your existing payload loader (for example `elfldr`).
 3. The installer silently opens the browser to cache the homescreen page, registers the shortcut app, closes the browser, and exits.
 4. **Reboot once**, then launch the shortcut from the PS5 homescreen.

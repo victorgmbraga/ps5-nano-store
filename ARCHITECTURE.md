@@ -146,9 +146,10 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
    `/user/app/<title_id>/sce_sys/nano_meta.txt` recording `profile`, `version`,
    `title_id`, `app_name`, `repo`, and optional `suppress_app_ids`.
    `store/installed_scan.c` inspects `/user/app/`, matches legacy
-   `ps5-nano-loader` / `nano-manager` (`WKMG00001`) installs by Title ID, and
-   flags repo mismatches for seamless one-click migration to `ps5-nano-store`
-   and `ps5-nano-jb`.
+   `ps5-nano-loader` / `nano-manager` (`WKMG00001`) and retired `kstuff-*`
+   variant (`WKKS00001`) installs by Title ID, and flags repo or profile-ID
+   mismatches for seamless one-click migration to `ps5-nano-store` and unified
+   `ps5-nano-jb`.
 4. **Sequential Batch Execution:** For `/api/install` and `/api/update-all`,
    the worker thread closes the PS5 browser and waits via
    `wkal_wait_browser_closed()`, downloads each release ELF to

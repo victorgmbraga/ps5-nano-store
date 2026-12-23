@@ -57,13 +57,13 @@ static void test_sha256(const char *tmpdir) {
 static const char *VALID_JB_MANIFEST =
     "{"
     "\"schema\":1,"
-    "\"version\":\"6\","
-    "\"tag\":\"v6\","
+    "\"version\":\"8\","
+    "\"tag\":\"v8\","
     "\"repo\":\"victorgmbraga/ps5-nano-jb\","
     "\"generated_at\":\"2026-12-23T01:00:00Z\","
     "\"profiles\":["
       "{"
-        "\"id\":\"kstuff-ng\","
+        "\"id\":\"nano-jb\","
         "\"variant_of\":\"\","
         "\"app_name\":\"Nano JB\","
         "\"title_id\":\"WKKS00001\","
@@ -71,26 +71,11 @@ static const char *VALID_JB_MANIFEST =
         "\"thread_name\":\"wkks.elf\","
         "\"placement\":\"games\","
         "\"hide_after_launch\":true,"
-        "\"summary\":\"kstuff-ng v1.05\","
-        "\"elf\":\"nano-jb-kstuff-ng_v6.elf\","
+        "\"summary\":\"kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1, installs Nano Store)\","
+        "\"elf\":\"nano-jb_v8.elf\","
         "\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\","
-        "\"size\":1940000,"
-        "\"url\":\"https://github.com/victorgmbraga/ps5-nano-jb/releases/download/v6/nano-jb-kstuff-ng_v6.elf\""
-      "},"
-      "{"
-        "\"id\":\"kstuff-shadowmount\","
-        "\"variant_of\":\"kstuff-ng\","
-        "\"app_name\":\"Nano JB\","
-        "\"title_id\":\"WKKS00001\","
-        "\"port\":18182,"
-        "\"thread_name\":\"wkks.elf\","
-        "\"placement\":\"games\","
-        "\"hide_after_launch\":true,"
-        "\"summary\":\"kstuff-ng v1.05 + ShadowMountPlus 1.7beta13\","
-        "\"elf\":\"nano-jb-kstuff-shadowmount_v6.elf\","
-        "\"sha256\":\"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\","
-        "\"size\":2200000,"
-        "\"url\":\"https://github.com/victorgmbraga/ps5-nano-jb/releases/download/v6/nano-jb-kstuff-shadowmount_v6.elf\""
+        "\"size\":4250000,"
+        "\"url\":\"https://github.com/victorgmbraga/ps5-nano-jb/releases/download/v8/nano-jb_v8.elf\""
       "}"
     "]"
     "}";
@@ -165,26 +150,25 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
     assert(out->schema == 1);
     assert(strcmp(out->version, "1") == 0);
     assert(strcmp(out->tag, "v1") == 0);
-    assert(strcmp(out->jb_version, "6") == 0);
-    assert(strcmp(out->jb_tag, "v6") == 0);
-    assert(out->profile_count == 5);
-    assert(strcmp(out->profiles[0].id, "kstuff-ng") == 0);
-    assert(strcmp(out->profiles[0].version, "6") == 0);
+    assert(strcmp(out->jb_version, "8") == 0);
+    assert(strcmp(out->jb_tag, "v8") == 0);
+    assert(out->profile_count == 4);
+    assert(strcmp(out->profiles[0].id, "nano-jb") == 0);
+    assert(strcmp(out->profiles[0].version, "8") == 0);
     assert(strcmp(out->profiles[0].repo, MANAGER_JB_REPO) == 0);
     assert(out->profiles[0].hide_after_launch == 1);
-    assert(strcmp(out->profiles[1].variant_of, "kstuff-ng") == 0);
-    assert(strcmp(out->profiles[2].id, "nano-store") == 0);
-    assert(strcmp(out->profiles[2].title_id, "WKMG00001") == 0);
-    assert(strcmp(out->profiles[3].title_id, "WKFT00001") == 0);
-    assert(strcmp(out->profiles[3].version, "1") == 0);
-    assert(strcmp(out->profiles[3].repo, MANAGER_REPO) == 0);
+    assert(strcmp(out->profiles[1].id, "nano-store") == 0);
+    assert(strcmp(out->profiles[1].title_id, "WKMG00001") == 0);
+    assert(strcmp(out->profiles[2].title_id, "WKFT00001") == 0);
+    assert(strcmp(out->profiles[2].version, "1") == 0);
+    assert(strcmp(out->profiles[2].repo, MANAGER_REPO) == 0);
 
     /* Partial merge (only one source available) must still succeed. */
     ManagerManifest partial;
     assert(manager_manifest_merge(NULL, &store_m, &partial) == 0);
     assert(partial.profile_count == 3 && partial.jb_tag[0] == '\0');
     assert(manager_manifest_merge(&jb_m, NULL, &partial) == 0);
-    assert(partial.profile_count == 2 && strcmp(partial.jb_tag, "v6") == 0);
+    assert(partial.profile_count == 1 && strcmp(partial.jb_tag, "v8") == 0);
     assert(manager_manifest_merge(NULL, NULL, &partial) != 0);
 
     ManagerManifest bad;
@@ -294,22 +278,23 @@ static void test_installed_scan_and_planning(const char *tmpdir, const ManagerMa
     assert(manager_scan_installed(apps_root, "WKFT00001", &inst) == 0);
     assert(inst.installed == 0);
 
-    /* 2. Old ps5-nano-loader WKKS00001 install (same numeric version "6" but missing
-     * repo=victorgmbraga/ps5-nano-jb) must still be flagged for migration to ps5-nano-jb. */
+    /* 2. Retired WKKS00001 variant install (profile=kstuff-shadowmount-nanodns,
+     * even with same numeric version "8" and ps5-nano-jb repo) must match
+     * unified nano-jb and be flagged for migration. */
     snprintf(dir, sizeof(dir), "%s/WKKS00001", apps_root);
     assert(mkdir(dir, 0755) == 0);
     snprintf(dir, sizeof(dir), "%s/WKKS00001/sce_sys", apps_root);
     assert(mkdir(dir, 0755) == 0);
     snprintf(file, sizeof(file), "%s/param.json", dir);
-    write_file_str(file, "{\"titleId\":\"WKKS00001\",\"titleName\":\"kstuff-ng + SM+\"}");
+    write_file_str(file, "{\"titleId\":\"WKKS00001\",\"titleName\":\"Nano JB\"}");
     snprintf(file, sizeof(file), "%s/nano_meta.txt", dir);
-    write_file_str(file, "profile=kstuff-shadowmount\nversion=6\ntitle_id=WKKS00001\napp_name=kstuff-ng + SM+\n");
+    write_file_str(file, "profile=kstuff-shadowmount-nanodns\nversion=8\ntitle_id=WKKS00001\napp_name=Nano JB\nrepo=victorgmbraga/ps5-nano-jb\n");
 
     assert(manager_scan_installed(apps_root, "WKKS00001", &inst) == 0);
     assert(inst.installed == 1 && inst.legacy == 0);
-    assert(strcmp(inst.profile_id, "kstuff-shadowmount") == 0);
+    assert(strcmp(inst.profile_id, "kstuff-shadowmount-nanodns") == 0);
     const ManagerProfile *matched = manager_match_installed_variant(m, &inst);
-    assert(matched != NULL && strcmp(matched->id, "kstuff-shadowmount") == 0);
+    assert(matched != NULL && strcmp(matched->id, "nano-jb") == 0);
     assert(manager_profile_needs_update(m, matched, &inst) == 1);
 
     /* 2b. Legacy Nano Manager WKMG00001 install (profile=nano-manager,
@@ -341,19 +326,19 @@ static void test_installed_scan_and_planning(const char *tmpdir, const ManagerMa
     write_file_str(file, "profile=ftpsrv\nversion=1\ntitle_id=WKFT00001\napp_name=FTP Server\nrepo=victorgmbraga/ps5-nano-loader\n");
 
     assert(manager_scan_installed(apps_root, "WKFT00001", &inst) == 0);
-    assert(manager_profile_needs_update(m, &m->profiles[3], &inst) == 1);
+    assert(manager_profile_needs_update(m, &m->profiles[2], &inst) == 1);
 
     /* Once rewritten with ps5-nano-store v1 metadata, ftpsrv is up to date. */
-    assert(manager_write_meta(apps_root, &m->profiles[3], "1") == 0);
+    assert(manager_write_meta(apps_root, &m->profiles[2], "1") == 0);
     assert(manager_scan_installed(apps_root, "WKFT00001", &inst) == 0);
     assert(inst.installed == 1);
     assert(inst.legacy == 0);
     assert(strcmp(inst.profile_id, "ftpsrv") == 0);
     assert(strcmp(inst.version, "1") == 0);
     assert(strcmp(inst.repo, MANAGER_REPO) == 0);
-    assert(manager_profile_needs_update(m, &m->profiles[3], &inst) == 0);
+    assert(manager_profile_needs_update(m, &m->profiles[2], &inst) == 0);
 
-    /* 4. Outdated install of websrv (v12 from old repo, preserving suppress_app_ids) */
+    /* 4. Outdated install of websrv (preserving suppress_app_ids) */
     snprintf(dir, sizeof(dir), "%s/WKWS00001", apps_root);
     assert(mkdir(dir, 0755) == 0);
     snprintf(dir, sizeof(dir), "%s/WKWS00001/sce_sys", apps_root);
@@ -362,7 +347,7 @@ static void test_installed_scan_and_planning(const char *tmpdir, const ManagerMa
     write_file_str(file, "{\"titleId\":\"WKWS00001\",\"titleName\":\"Web Server\"}");
     snprintf(file, sizeof(file), "%s/nano_meta.txt", dir);
     write_file_str(file, "profile=websrv\nversion=11\ntitle_id=WKWS00001\napp_name=Web Server\nsuppress_app_ids=FAKE00000\n");
-    assert(manager_write_meta(apps_root, &m->profiles[4], "0") == 0);
+    assert(manager_write_meta(apps_root, &m->profiles[3], "0") == 0);
     {
         FILE *mf = fopen(file, "rb");
         assert(mf != NULL);
@@ -374,45 +359,52 @@ static void test_installed_scan_and_planning(const char *tmpdir, const ManagerMa
         assert(strstr(mbuf, "suppress_app_ids=FAKE00000\n") != NULL);
     }
 
-    /* Plan update (force=0): must queue kstuff-shadowmount (repo migration),
+    /* Plan update (force=0): must queue nano-jb (retired variant migration),
      * nano-store (legacy nano-manager migration), and websrv (v0 -> v1),
      * skip ftpsrv (already ps5-nano-store v1). */
     char queue[8][48];
     size_t n = manager_plan_update_all(m, apps_root, 0, queue, 8);
     assert(n == 3);
-    assert(strcmp(queue[0], "kstuff-shadowmount") == 0);
+    assert(strcmp(queue[0], "nano-jb") == 0);
     assert(strcmp(queue[1], "nano-store") == 0);
     assert(strcmp(queue[2], "websrv") == 0);
 
-    /* Once WKKS00001 is written with ps5-nano-jb v6 and WKMG00001 with ps5-nano-store v1,
+    /* Once WKKS00001 is written with ps5-nano-jb v8 (nano-jb) and WKMG00001 with ps5-nano-store v1,
      * only websrv remains outdated. */
-    assert(manager_write_meta(apps_root, &m->profiles[1], "6") == 0);
-    assert(manager_write_meta(apps_root, &m->profiles[2], "1") == 0);
+    assert(manager_write_meta(apps_root, &m->profiles[0], "8") == 0);
+    assert(manager_write_meta(apps_root, &m->profiles[1], "1") == 0);
     assert(manager_scan_installed(apps_root, "WKKS00001", &inst) == 0);
+    assert(strcmp(inst.profile_id, "nano-jb") == 0);
     assert(strcmp(inst.repo, MANAGER_JB_REPO) == 0);
-    assert(manager_profile_needs_update(m, &m->profiles[1], &inst) == 0);
+    assert(manager_profile_needs_update(m, &m->profiles[0], &inst) == 0);
     assert(manager_scan_installed(apps_root, "WKMG00001", &inst) == 0);
     assert(strcmp(inst.profile_id, "nano-store") == 0);
     assert(strcmp(inst.repo, MANAGER_REPO) == 0);
-    assert(manager_profile_needs_update(m, &m->profiles[2], &inst) == 0);
+    assert(manager_profile_needs_update(m, &m->profiles[1], &inst) == 0);
     n = manager_plan_update_all(m, apps_root, 0, queue, 8);
     assert(n == 1 && strcmp(queue[0], "websrv") == 0);
 
     /* Plan update (force=1): must queue all 4 installed apps */
     n = manager_plan_update_all(m, apps_root, 1, queue, 8);
     assert(n == 4);
-    assert(strcmp(queue[0], "kstuff-shadowmount") == 0);
+    assert(strcmp(queue[0], "nano-jb") == 0);
     assert(strcmp(queue[1], "nano-store") == 0);
     assert(strcmp(queue[2], "ftpsrv") == 0);
     assert(strcmp(queue[3], "websrv") == 0);
 
     /* Validate install selection */
     char err[160] = "";
-    char good_sel[2][48] = { "kstuff-shadowmount", "ftpsrv" };
+    char good_sel[2][48] = { "nano-jb", "ftpsrv" };
     assert(manager_validate_install_selection(m, good_sel, 2, err, sizeof(err)) == 0);
 
-    char conflict_sel[2][48] = { "kstuff-ng", "kstuff-shadowmount" };
-    assert(manager_validate_install_selection(m, conflict_sel, 2, err, sizeof(err)) != 0);
+    /* Duplicate Title ID conflict check using a temporary 2-variant manifest */
+    ManagerManifest variant_m = *m;
+    variant_m.profiles[variant_m.profile_count] = variant_m.profiles[0];
+    snprintf(variant_m.profiles[variant_m.profile_count].id, 48, "nano-jb-alt");
+    snprintf(variant_m.profiles[variant_m.profile_count].variant_of, 48, "nano-jb");
+    variant_m.profile_count++;
+    char conflict_sel[2][48] = { "nano-jb", "nano-jb-alt" };
+    assert(manager_validate_install_selection(&variant_m, conflict_sel, 2, err, sizeof(err)) != 0);
 
     char dup_sel[2][48] = { "ftpsrv", "ftpsrv" };
     assert(manager_validate_install_selection(m, dup_sel, 2, err, sizeof(err)) != 0);

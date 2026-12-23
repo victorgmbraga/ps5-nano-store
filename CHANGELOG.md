@@ -1,5 +1,10 @@
 # Changelog
 
+## v2
+
+* Updated **Nano Store** UI (`frontend/store/index.html`) and icon mapping (`tools/gen_store_assets.py`) for the unified **Nano JB** profile (`nano-jb`, `kstuff-ng + ShadowMountPlus + nanoDNS`) published by `victorgmbraga/ps5-nano-jb`, rendering a clean single-card Games-tab section while retaining multi-variant support if ever needed.
+* Extended `store/installed_scan.c` (`manager_profile_needs_update()`) to detect profile-ID migrations as well as repository mismatches so retired `kstuff-ng` / `kstuff-shadowmount` / `kstuff-shadowmount-nanodns` and legacy `nano-manager` installs migrate cleanly in one click.
+
 ## v1
 
 * Initial independent release of **PS5 Nano Store** (`victorgmbraga/ps5-nano-store`), successor to [ps5-nano-loader](https://github.com/victorgmbraga/ps5-nano-loader) (originally derived from [itsPLK/ps5-webkit-autoloader](https://github.com/itsPLK/ps5-webkit-autoloader)).

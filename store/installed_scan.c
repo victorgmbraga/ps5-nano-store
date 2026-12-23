@@ -169,10 +169,14 @@ int manager_profile_needs_update(const ManagerManifest *m,
     if (target[0] != '\0' && strcmp(inst->version, target) != 0) {
         return 1;
     }
-    /* Migrate legacy installs (for example from ps5-nano-loader) to each
-     * profile's authoritative repository even if sequential version numbers
-     * happen to coincide. */
+    /* Migrate legacy installs (for example from ps5-nano-loader or retired
+     * profile IDs such as nano-manager / kstuff-ng / kstuff-shadowmount) to
+     * each profile's canonical ID and repository even if sequential version
+     * numbers happen to coincide. */
     if (p->repo[0] != '\0' && strcmp(inst->repo, p->repo) != 0) {
+        return 1;
+    }
+    if (inst->profile_id[0] != '\0' && strcmp(inst->profile_id, p->id) != 0) {
         return 1;
     }
     return 0;
