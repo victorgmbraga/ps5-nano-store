@@ -1,0 +1,27 @@
+{
+  "id": "ps5-app-dumper",
+  "app_name": "App Dumper",
+  "title_id": "WKAD00001",
+  "port": 18196,
+  "thread_name": "wkad.elf",
+  "elf_prefix": "nano-store-ps5-app-dumper",
+  "icon": "assets/ps5-app-dumper-icon.svg",
+  "web_ui": {
+    "port": 8081,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "APDU00001"
+  ],
+  "payload": {
+    "name": "PS5 App Dumper",
+    "process_name": "ps5-app-dumper.elf",
+    "repo": "EchoStretch/ps5-app-dumper",
+    "tag": "v2.10",
+    "asset": "ps5-app-dumper_v2.10.elf",
+    "sha256": "c850f1df6f2787824d6ddeeed69ce4144e00569b32135973401c2985cfb0345b",
+    "deduplicate": true
+  }
+}

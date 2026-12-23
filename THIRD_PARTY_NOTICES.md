@@ -54,6 +54,38 @@ Build profiles under `profiles/*.json` download pinned, unmodified upstream ELF 
 - **Upstream & Corresponding Source:** [heni0xyz/PS5Save](https://github.com/heni0xyz/PS5Save) (pinned tag in `profiles/ps5save.json`)
 - **License:** `GPL-3.0-or-later`
 
+### `pkg-manager` (`profiles/pkg-manager.json`)
+- **Upstream & Corresponding Source:** [itsPLK/ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager) (pinned tag in `profiles/pkg-manager.json`)
+- **License:** `GPL-3.0`
+
+### `garlic-savemgr` (`profiles/garlic-savemgr.json`)
+- **Upstream & Corresponding Source:** [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr) (pinned tag in `profiles/garlic-savemgr.json`)
+- **License:** `GPL-3.0`
+
+### `prefbar` (`profiles/prefbar.json`)
+- **Upstream & Corresponding Source:** [X1NONs/PrefBar](https://github.com/X1NONs/PrefBar) (pinned tag in `profiles/prefbar.json`)
+- **License:** `GPL-3.0-or-later`
+
+### `cheatrunner` (`profiles/cheatrunner.json`)
+- **Upstream & Corresponding Source:** [notmaj0r/CheatRunner](https://github.com/notmaj0r/CheatRunner) (pinned tag in `profiles/cheatrunner.json`)
+- **License:** `GPL-3.0`
+
+### `ps5-app-dumper` (`profiles/ps5-app-dumper.json`)
+- **Upstream & Corresponding Source:** [EchoStretch/ps5-app-dumper](https://github.com/EchoStretch/ps5-app-dumper) (pinned tag in `profiles/ps5-app-dumper.json`)
+- **License:** `GPL-3.0-or-later`
+
+### `ps4mount` (`profiles/ps4mount.json`)
+- **Upstream & Corresponding Source:** [gasb07/ps4mount](https://github.com/gasb07/ps4mount) (pinned tag in `profiles/ps4mount.json`)
+- **License:** `GPL-3.0`
+
+### `disk-space-analyzer` (`profiles/disk-space-analyzer.json`)
+- **Upstream & Corresponding Source:** [igorwojda/ps5-disk-space-analyzer](https://github.com/igorwojda/ps5-disk-space-analyzer) (pinned tag in `profiles/disk-space-analyzer.json`)
+- **License:** `GPL-3.0`
+
+### `date-time-sync` (`profiles/date-time-sync.json`)
+- **Upstream & Corresponding Source:** [kerrdec97/ps5-date-time-sync](https://github.com/kerrdec97/ps5-date-time-sync) (pinned tag in `profiles/date-time-sync.json`)
+- **License:** See upstream repository (bundled unmodified as an independent executable aggregate spawned in a separate OS process)
+
 ### `pswloader` (`profiles/pswloader.json`) — Noncommercial Notice
 - **Upstream:** [mr-Native/PSWloader](https://github.com/mr-Native/PSWloader) (pinned tag in `profiles/pswloader.json`)
 - **License:** **`PolyForm-Noncommercial-1.0.0`** — <https://polyformproject.org/licenses/noncommercial/1.0.0>

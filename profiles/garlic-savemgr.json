@@ -1,0 +1,24 @@
+{
+  "id": "garlic-savemgr",
+  "app_name": "Garlic Save Manager",
+  "title_id": "WKGS00001",
+  "port": 18193,
+  "thread_name": "wkgs.elf",
+  "elf_prefix": "nano-store-garlic-savemgr",
+  "icon": "assets/garlic-savemgr-icon.svg",
+  "web_ui": {
+    "port": 8082,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "payload": {
+    "name": "Garlic Save Manager",
+    "process_name": "garlic-savemgr.elf",
+    "repo": "earthonion/garlic-savemgr",
+    "tag": "v2.0.8",
+    "asset": "garlic-savemgr.elf",
+    "sha256": "136da378b5660e8c5a5a6702e45234adb386a88827a6911c43d77bdc5e981ded",
+    "deduplicate": true
+  }
+}

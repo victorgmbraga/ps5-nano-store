@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="crBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#1b0e30"/>
+      <stop offset="100%" stop-color="#050711"/>
+    </linearGradient>
+    <linearGradient id="crFrame" gradientUnits="userSpaceOnUse" x1="88" y1="140" x2="424" y2="390">
+      <stop offset="0%" stop-color="#f472b6"/>
+      <stop offset="50%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#38e8ff"/>
+    </linearGradient>
+    <linearGradient id="crBolt" gradientUnits="userSpaceOnUse" x1="256" y1="100" x2="256" y2="340">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#f5d0fe"/>
+      <stop offset="100%" stop-color="#38e8ff"/>
+    </linearGradient>
+    <filter id="crGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#crBg)"/>
+  <!-- Gamepad silhouette glow -->
+  <path d="M 142 184 L 370 184 C 402 184 424 208 428 240 L 440 342 C 444 374 416 398 386 388 L 332 346 L 180 346 L 126 388 C 96 398 68 374 72 342 L 84 240 C 88 208 110 184 142 184 Z" fill="none" stroke="#a855f7" stroke-width="24" opacity="0.34" filter="url(#crGlow)"/>
+  <!-- Gamepad body -->
+  <path d="M 146 190 L 366 190 C 396 190 418 212 422 242 L 434 338 C 438 368 412 390 384 380 L 330 340 L 182 340 L 128 380 C 100 390 74 368 78 338 L 90 242 C 94 212 116 190 146 190 Z" fill="#100c22" stroke="url(#crFrame)" stroke-width="15" stroke-linejoin="round"/>
+  <!-- Left D-pad -->
+  <path d="M 154 236 L 154 294 M 125 265 L 183 265" stroke="#e9d5ff" stroke-width="18" stroke-linecap="round"/>
+  <!-- Right action buttons -->
+  <circle cx="356" cy="238" r="13" fill="#38e8ff"/>
+  <circle cx="356" cy="292" r="13" fill="#f472b6"/>
+  <circle cx="329" cy="265" r="13" fill="#c084fc"/>
+  <circle cx="383" cy="265" r="13" fill="#fde047"/>
+  <!-- Center power-up lightning bolt -->
+  <polygon points="274,108 214,234 256,234 238,324 302,196 260,196" fill="url(#crBolt)" stroke="#a855f7" stroke-width="6" stroke-linejoin="round"/>
+</svg>

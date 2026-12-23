@@ -1,0 +1,27 @@
+{
+  "id": "pkg-manager",
+  "app_name": "PKG Manager",
+  "title_id": "WKPK00001",
+  "port": 18192,
+  "thread_name": "wkpk.elf",
+  "elf_prefix": "nano-store-pkg-manager",
+  "icon": "assets/pkg-manager-icon.svg",
+  "web_ui": {
+    "port": 8844,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "PKGM00001"
+  ],
+  "payload": {
+    "name": "PKG Manager",
+    "process_name": "pkgmgr.elf",
+    "repo": "itsPLK/ps5-pkg-manager",
+    "tag": "v1.5.1",
+    "asset": "pkg-manager_v1.5.1.elf",
+    "sha256": "82e3548edcc41419b644482cccaef65689334fc0315dc20247f48b90bf182dca",
+    "deduplicate": true
+  }
+}

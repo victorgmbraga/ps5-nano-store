@@ -1,0 +1,18 @@
+{
+  "id": "date-time-sync",
+  "app_name": "Date & Time Sync",
+  "title_id": "WKDT00001",
+  "port": 18200,
+  "thread_name": "wkdt.elf",
+  "elf_prefix": "nano-store-date-time-sync",
+  "icon": "assets/date-time-sync-icon.svg",
+  "payload": {
+    "name": "PS5 Date & Time Sync",
+    "process_name": "ps5-date-time-sync.elf",
+    "repo": "kerrdec97/ps5-date-time-sync",
+    "tag": "v1.0.0",
+    "asset": "ps5-date-time-sync.elf",
+    "sha256": "91806229803845930b2173174e1afeadf509e4c171f6396788f929558fad6849",
+    "deduplicate": true
+  }
+}

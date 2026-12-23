@@ -138,16 +138,18 @@ def test_decoupled_catalog_merge_and_icons():
         with open(boot_manifest_path, "r", encoding="utf-8") as f:
             boot_m = json.load(f)
         by_id = {e["id"]: e for e in boot_m["profiles"]}
+        elfldr_ver = next(p["app_version"] for p in profiles if p["id"] == "elfldr")
+        elfldr_next = f"{elfldr_ver}.1"
         require(by_id["nano-store"]["version"] == "3", "nano-store version mismatch")
         require(by_id["nano-store"]["tag"] == "v3", "nano-store tag mismatch")
         require(
             by_id["nano-store"]["url"] == f"https://github.com/{repo}/releases/download/v3/nano-store-shortcut_v3.elf",
             f"unexpected nano-store url: {by_id['nano-store']['url']}",
         )
-        require(by_id["elfldr"]["version"] == "0.28", "elfldr per-app version mismatch")
-        require(by_id["elfldr"]["tag"] == "v0.28", "elfldr per-app tag mismatch")
+        require(by_id["elfldr"]["version"] == elfldr_ver, "elfldr per-app version mismatch")
+        require(by_id["elfldr"]["tag"] == f"v{elfldr_ver}", "elfldr per-app tag mismatch")
         require(
-            by_id["elfldr"]["url"] == f"https://github.com/{repo}/releases/download/catalog/nano-store-elfldr_v0.28.elf",
+            by_id["elfldr"]["url"] == f"https://github.com/{repo}/releases/download/catalog/nano-store-elfldr_v{elfldr_ver}.elf",
             f"unexpected elfldr catalog url: {by_id['elfldr']['url']}",
         )
         require(boot_m["store"]["version"] == "3" and boot_m["store"]["tag"] == "v3", "store block mismatch")
@@ -158,25 +160,29 @@ def test_decoupled_catalog_merge_and_icons():
         with open(icons_path, "r", encoding="utf-8") as f:
             icons_doc = json.load(f)
         require(icons_doc["schema"] == 1, "icons.json schema mismatch")
-        for expected_key in ("icon", "nano-jb", "nano-store", "elfldr", "ftpsrv", "pswloader", "ps5-linux"):
+        for expected_key in (
+            "icon", "nano-jb", "nano-store", "elfldr", "ftpsrv", "pswloader", "ps5-linux",
+            "pkg-manager", "garlic-savemgr", "prefbar", "cheatrunner",
+            "ps5-app-dumper", "ps4mount", "disk-space-analyzer", "date-time-sync",
+        ):
             require(
                 expected_key in icons_doc["icons"] and icons_doc["icons"][expected_key].startswith("<svg"),
                 f"missing SVG in icons.json for {expected_key}",
             )
 
-        # 2. Incremental single-app update: bump elfldr from 0.28 -> 0.29 in catalog
+        # 2. Incremental single-app update: bump elfldr in catalog
         inc_dir = os.path.join(tmp, "inc")
         os.makedirs(inc_dir)
-        new_elfldr_data = b"NEW-ELFLDR-0.29" * 30
-        with open(os.path.join(inc_dir, "nano-store-elfldr_v0.29.elf"), "wb") as f:
+        new_elfldr_data = f"NEW-ELFLDR-{elfldr_next}".encode("utf-8") * 30
+        with open(os.path.join(inc_dir, f"nano-store-elfldr_v{elfldr_next}.elf"), "wb") as f:
             f.write(new_elfldr_data)
 
         updated_profiles = copy.deepcopy(profiles)
         for p in updated_profiles:
             if p["id"] == "elfldr":
-                p["app_version"] = "0.29"
-                p["payload"]["tag"] = "v0.29"
-                p["payloads"][0]["tag"] = "v0.29"
+                p["app_version"] = elfldr_next
+                p["payload"]["tag"] = f"v{elfldr_next}"
+                p["payloads"][0]["tag"] = f"v{elfldr_next}"
 
         inc_obs = os.path.join(tmp, "inc_obsolete.txt")
         inc_m = build_manifest(
@@ -190,8 +196,8 @@ def test_decoupled_catalog_merge_and_icons():
             obsolete_out=inc_obs,
         )
         inc_by_id = {e["id"]: e for e in inc_m["profiles"]}
-        require(inc_by_id["elfldr"]["version"] == "0.29", "elfldr version was not updated")
-        require(inc_by_id["elfldr"]["elf"] == "nano-store-elfldr_v0.29.elf", "elfldr filename mismatch")
+        require(inc_by_id["elfldr"]["version"] == elfldr_next, "elfldr version was not updated")
+        require(inc_by_id["elfldr"]["elf"] == f"nano-store-elfldr_v{elfldr_next}.elf", "elfldr filename mismatch")
         require(
             inc_by_id["elfldr"]["sha256"] == hashlib.sha256(new_elfldr_data).hexdigest(),
             "elfldr sha256 mismatch",
@@ -202,7 +208,7 @@ def test_decoupled_catalog_merge_and_icons():
         require(inc_m["store"] == boot_m["store"], "store block was not preserved during catalog merge")
         with open(inc_obs, "r", encoding="utf-8") as f:
             obs_lines = [l.strip() for l in f if l.strip()]
-        require(obs_lines == ["nano-store-elfldr_v0.28.elf"], f"unexpected obsolete list: {obs_lines}")
+        require(obs_lines == [f"nano-store-elfldr_v{elfldr_ver}.elf"], f"unexpected obsolete list: {obs_lines}")
 
         # 3. Removed catalog profile cleanup
         prev_with_ghost = copy.deepcopy(boot_m)
@@ -340,9 +346,10 @@ def test_catalog_plan():
     require(r_engine["catalog_profiles"] == util_ids and r_engine["engine_changed"] is True, f"bad engine plan: {r_engine}")
 
     # Catalog release notes rendering
+    elfldr_ver = next(p["app_version"] for p in profiles if p["id"] == "elfldr")
     notes = render_catalog_notes(existing, repo=repo, catalog_tag="catalog", sha="abc1234")
     require("manifest.json" in notes and "icons.json" in notes, "catalog notes missing metadata links")
-    require("| `elfldr` | ELF Loader | `v0.28` |" in notes, "catalog notes missing elfldr row")
+    require(f"| `elfldr` | ELF Loader | `v{elfldr_ver}` |" in notes, "catalog notes missing elfldr row")
     require("PSWloader Notice" in notes, "catalog notes missing PSWloader notice")
 
 

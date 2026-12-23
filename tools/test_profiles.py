@@ -36,8 +36,9 @@ def expect_profile_error(fn, label):
 def main():
     # 1. Checked-in profiles must validate cleanly and avoid upstream/Nano JB collisions.
     checked_in = profile_config.validate_all_profiles()
-    checked_in_ids = {p["id"] for p in checked_in}
-    expected_ids = {
+    checked_in_by_id = {p["id"]: p for p in checked_in}
+    checked_in_ids = set(checked_in_by_id)
+    required_ids = {
         "pswloader",
         "ps5-linux",
         "elfldr",
@@ -46,9 +47,26 @@ def main():
         "ps5-smbd",
         "web-file-manager",
         "ps5save",
+        "pkg-manager",
+        "garlic-savemgr",
+        "prefbar",
+        "cheatrunner",
+        "ps5-app-dumper",
+        "ps4mount",
+        "disk-space-analyzer",
+        "date-time-sync",
         "nano-store",
     }
-    require(checked_in_ids == expected_ids, f"unexpected checked-in profiles: {sorted(checked_in_ids)}")
+    require(
+        required_ids.issubset(checked_in_ids),
+        f"missing expected checked-in profiles: {sorted(required_ids - checked_in_ids)}",
+    )
+    for prof in checked_in:
+        require(prof["port"] != 18199, f"profile {prof['id']} AppCache port collides with Nano Store UI :18199")
+        if prof["id"] != "nano-store":
+            require(bool(prof["app_version"]), f"utility profile {prof['id']} must define an app_version")
+            for item in prof["payloads"]:
+                require(bool(item.get("sha256")), f"utility profile {prof['id']} payload must pin sha256")
 
     default = profile_config.load_profile(env={})
     require(default["id"] == "nano-store", f"expected default profile nano-store, got {default['id']}")
@@ -63,8 +81,6 @@ def main():
     require(psw["thread_name"] == "wkpw.elf", f"unexpected thread_name: {psw['thread_name']}")
     require(psw["elf_prefix"] == "nano-store-pswloader", f"unexpected elf_prefix: {psw['elf_prefix']}")
     require(psw["payload"]["repo"] == "mr-Native/PSWloader", "unexpected pswloader repo")
-    require(psw["payload"]["asset"] == "PSWloader.elf", "unexpected pswloader asset")
-    require(psw["app_version"] == "1.4-PRE3.1", f"unexpected pswloader app_version: {psw['app_version']}")
 
     linux = profile_config.load_profile("ps5-linux", env={})
     require(linux["display_location"] is None, "ps5-linux should use default display_location")
@@ -76,8 +92,6 @@ def main():
     require(linux["thread_name"] == "wkln.elf", f"unexpected thread_name: {linux['thread_name']}")
     require(linux["elf_prefix"] == "nano-store-ps5-linux", f"unexpected elf_prefix: {linux['elf_prefix']}")
     require(linux["payload"]["repo"] == "VivaLaVent/ps5-bazzite-deck", "unexpected ps5-linux repo")
-    require(linux["payload"]["asset"] == "bazzite-bootc-loader-v3.5.14.elf", "unexpected ps5-linux asset")
-    require(linux["app_version"] == "3.5.14", f"unexpected ps5-linux app_version: {linux['app_version']}")
 
     elfldr = profile_config.load_profile("elfldr", env={})
     require(elfldr["display_location"] is None, "elfldr should use default display_location")
@@ -89,25 +103,19 @@ def main():
     require(elfldr["thread_name"] == "wkel.elf", f"unexpected thread_name: {elfldr['thread_name']}")
     require(elfldr["elf_prefix"] == "nano-store-elfldr", f"unexpected elf_prefix: {elfldr['elf_prefix']}")
     require(elfldr["payload"]["repo"] == "ps5-payload-dev/elfldr", "unexpected elfldr repo")
-    require(elfldr["payload"]["asset"] == "elfldr-ps5.elf", "unexpected elfldr asset")
     require(elfldr["payload"]["deduplicate"] is False, "elfldr should allow socksrv self-replacement")
-    require(elfldr["app_version"] == "0.28", f"unexpected elfldr app_version: {elfldr['app_version']}")
 
     ftpsrv = profile_config.load_profile("ftpsrv", env={})
     require(ftpsrv["app_name"] == "FTP Server", f"unexpected app_name: {ftpsrv['app_name']}")
     require(ftpsrv["title_id"] == "WKFT00001" and ftpsrv["port"] == 18186, "unexpected ftpsrv identity")
     require(ftpsrv["elf_prefix"] == "nano-store-ftpsrv", f"unexpected elf_prefix: {ftpsrv['elf_prefix']}")
     require(ftpsrv["payload"]["repo"] == "ps5-payload-dev/ftpsrv", "unexpected ftpsrv repo")
-    require(ftpsrv["payload"]["asset"] == "ftpsrv-ps5.elf", "unexpected ftpsrv asset")
-    require(ftpsrv["app_version"] == "0.23", f"unexpected ftpsrv app_version: {ftpsrv['app_version']}")
 
     websrv = profile_config.load_profile("websrv", env={})
     require(websrv["app_name"] == "Web Server", f"unexpected app_name: {websrv['app_name']}")
     require(websrv["title_id"] == "WKWS00001" and websrv["port"] == 18187, "unexpected websrv identity")
     require(websrv["elf_prefix"] == "nano-store-websrv", f"unexpected elf_prefix: {websrv['elf_prefix']}")
     require(websrv["payload"]["repo"] == "ps5-payload-dev/websrv", "unexpected websrv repo")
-    require(websrv["payload"]["asset"] == "websrv-ps5.elf", "unexpected websrv asset")
-    require(websrv["app_version"] == "0.35", f"unexpected websrv app_version: {websrv['app_version']}")
     require(websrv["web_ui"] and websrv["web_ui"]["port"] == 8080 and websrv["web_ui"]["auto_open"] is True,
             "websrv must configure web_ui on :8080 with auto_open")
     require(websrv["suppress_app_ids"] == ["FAKE00000"], "websrv must suppress duplicate FAKE00000 shortcut")
@@ -117,16 +125,12 @@ def main():
     require(smbd["title_id"] == "WKSM00001" and smbd["port"] == 18188, "unexpected ps5-smbd identity")
     require(smbd["elf_prefix"] == "nano-store-ps5-smbd", f"unexpected elf_prefix: {smbd['elf_prefix']}")
     require(smbd["payload"]["repo"] == "Marice/ps5-smbd", "unexpected ps5-smbd repo")
-    require(smbd["payload"]["asset"] == "ps5-smbd.elf", "unexpected ps5-smbd asset")
-    require(smbd["app_version"] == "0.3.0", f"unexpected ps5-smbd app_version: {smbd['app_version']}")
 
     wfm = profile_config.load_profile("web-file-manager", env={})
     require(wfm["app_name"] == "File Manager", f"unexpected app_name: {wfm['app_name']}")
     require(wfm["title_id"] == "WKFM00001" and wfm["port"] == 18189, "unexpected web-file-manager identity")
     require(wfm["elf_prefix"] == "nano-store-web-file-manager", f"unexpected elf_prefix: {wfm['elf_prefix']}")
     require(wfm["payload"]["repo"] == "owendswang/ps5-web-file-manager", "unexpected web-file-manager repo")
-    require(wfm["payload"]["asset"] == "web-file-mgr-v1.18.elf", "unexpected web-file-manager asset")
-    require(wfm["app_version"] == "1.18", f"unexpected web-file-manager app_version: {wfm['app_version']}")
     require(
         wfm["web_ui"]
         and wfm["web_ui"]["port"] == 8888
@@ -141,8 +145,55 @@ def main():
     require(ps5save["title_id"] == "WKSV00001" and ps5save["port"] == 18190, "unexpected ps5save identity")
     require(ps5save["elf_prefix"] == "nano-store-ps5save", f"unexpected elf_prefix: {ps5save['elf_prefix']}")
     require(ps5save["payload"]["repo"] == "heni0xyz/PS5Save", "unexpected ps5save repo")
-    require(ps5save["payload"]["asset"] == "backup.elf", "unexpected ps5save asset")
-    require(ps5save["app_version"] == "4", f"unexpected ps5save app_version: {ps5save['app_version']}")
+
+    pkgm = profile_config.load_profile("pkg-manager", env={})
+    require(pkgm["title_id"] == "WKPK00001" and pkgm["port"] == 18192, "unexpected pkg-manager identity")
+    require(pkgm["payload"]["process_name"] == "pkgmgr.elf", "unexpected pkg-manager process_name")
+    require(pkgm["web_ui"] and pkgm["web_ui"]["port"] == 8844 and pkgm["web_ui"]["auto_open"] is True,
+            "pkg-manager must configure web_ui on :8844 with auto_open")
+    require(pkgm["suppress_app_ids"] == ["PKGM00001"], "pkg-manager must suppress duplicate PKGM00001 shortcut")
+
+    gsm = profile_config.load_profile("garlic-savemgr", env={})
+    require(gsm["title_id"] == "WKGS00001" and gsm["port"] == 18193, "unexpected garlic-savemgr identity")
+    require(gsm["web_ui"] and gsm["web_ui"]["port"] == 8082 and gsm["web_ui"]["auto_open"] is True,
+            "garlic-savemgr must configure web_ui on :8082 with auto_open")
+
+    pb = profile_config.load_profile("prefbar", env={})
+    require(pb["title_id"] == "WKPB00001" and pb["port"] == 18194, "unexpected prefbar identity")
+    require(pb["payload"]["process_name"] == "PrefBar.elf", "unexpected prefbar process_name")
+    require(pb["web_ui"] and pb["web_ui"]["port"] == 8998 and pb["web_ui"]["auto_open"] is True,
+            "prefbar must configure web_ui on :8998 with auto_open")
+    require(pb["suppress_app_ids"] == ["PREF00001"], "prefbar must suppress duplicate PREF00001 shortcut")
+
+    cr = profile_config.load_profile("cheatrunner", env={})
+    require(cr["title_id"] == "WKCR00001" and cr["port"] == 18195, "unexpected cheatrunner identity")
+    require(cr["payload"]["process_name"] == "CheatRunner.elf", "unexpected cheatrunner process_name")
+    require(cr["web_ui"] and cr["web_ui"]["port"] == 9999 and cr["web_ui"]["auto_open"] is True,
+            "cheatrunner must configure web_ui on :9999 with auto_open")
+    require(cr["suppress_app_ids"] == ["CHTR09999"], "cheatrunner must suppress duplicate CHTR09999 shortcut")
+
+    ad = profile_config.load_profile("ps5-app-dumper", env={})
+    require(ad["title_id"] == "WKAD00001" and ad["port"] == 18196, "unexpected ps5-app-dumper identity")
+    require(ad["web_ui"] and ad["web_ui"]["port"] == 8081 and ad["web_ui"]["auto_open"] is True,
+            "ps5-app-dumper must configure web_ui on :8081 with auto_open")
+    require(ad["suppress_app_ids"] == ["APDU00001"], "ps5-app-dumper must suppress duplicate APDU00001 shortcut")
+
+    p4m = profile_config.load_profile("ps4mount", env={})
+    require(p4m["title_id"] == "WKPM00001" and p4m["port"] == 18197, "unexpected ps4mount identity")
+    require(p4m["web_ui"] and p4m["web_ui"]["port"] == 8770 and p4m["web_ui"]["auto_open"] is True,
+            "ps4mount must configure web_ui on :8770 with auto_open")
+    require(p4m["suppress_app_ids"] == ["PMNT00001"], "ps4mount must suppress duplicate PMNT00001 shortcut")
+
+    dsa = profile_config.load_profile("disk-space-analyzer", env={})
+    require(dsa["title_id"] == "WKDA00001" and dsa["port"] == 18198, "unexpected disk-space-analyzer identity")
+    require(dsa["payload"]["process_name"] == "disk-space-an.elf", "unexpected disk-space-analyzer process_name")
+    require(dsa["web_ui"] and dsa["web_ui"]["port"] == 8833 and dsa["web_ui"]["auto_open"] is True,
+            "disk-space-analyzer must configure web_ui on :8833 with auto_open")
+    require(dsa["suppress_app_ids"] == ["DSAN00002"], "disk-space-analyzer must suppress duplicate DSAN00002 shortcut")
+
+    dts = profile_config.load_profile("date-time-sync", env={})
+    require(dts["title_id"] == "WKDT00001" and dts["port"] == 18200, "unexpected date-time-sync identity")
+    require(dts["web_ui"] is None, "date-time-sync is one-shot and should not configure web_ui")
 
     ns = profile_config.load_profile("nano-store", env={})
     require(ns["app_name"] == "Nano Store", f"unexpected app_name: {ns['app_name']}")

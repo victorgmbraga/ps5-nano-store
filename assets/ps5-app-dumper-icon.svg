@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="adBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#0d1636"/>
+      <stop offset="100%" stop-color="#040710"/>
+    </linearGradient>
+    <linearGradient id="adDisc" gradientUnits="userSpaceOnUse" x1="90" y1="90" x2="360" y2="360">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#38e8ff"/>
+    </linearGradient>
+    <linearGradient id="adArrow" gradientUnits="userSpaceOnUse" x1="256" y1="220" x2="256" y2="420">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#38e8ff"/>
+    </linearGradient>
+    <filter id="adGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#adBg)"/>
+  <!-- Disc glow -->
+  <circle cx="256" cy="212" r="126" fill="none" stroke="#6366f1" stroke-width="24" opacity="0.32" filter="url(#adGlow)"/>
+  <!-- Game disc body -->
+  <circle cx="256" cy="212" r="122" fill="#0b1530" stroke="url(#adDisc)" stroke-width="16"/>
+  <circle cx="256" cy="212" r="40" fill="#070e22" stroke="#38e8ff" stroke-width="10"/>
+  <!-- Disc sheen arc -->
+  <path d="M 168 158 A 104 104 0 0 1 242 110" fill="none" stroke="#c7d2fe" stroke-opacity="0.55" stroke-width="12" stroke-linecap="round"/>
+  <!-- Dump/extract downward arrow + USB tray -->
+  <path d="M 256 264 L 256 382" fill="none" stroke="url(#adArrow)" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 206 338 L 256 390 L 306 338" fill="none" stroke="url(#adArrow)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 134 424 L 378 424" fill="none" stroke="url(#adDisc)" stroke-width="18" stroke-linecap="round"/>
+</svg>

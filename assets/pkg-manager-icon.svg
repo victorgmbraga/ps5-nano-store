@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="pkgBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#0b1833"/>
+      <stop offset="100%" stop-color="#04070f"/>
+    </linearGradient>
+    <linearGradient id="pkgEdge" gradientUnits="userSpaceOnUse" x1="96" y1="96" x2="416" y2="416">
+      <stop offset="0%" stop-color="#38e8ff"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="pkgArrow" gradientUnits="userSpaceOnUse" x1="256" y1="112" x2="256" y2="262">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <filter id="pkgGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#pkgBg)"/>
+  <!-- Isometric package box glow -->
+  <polygon points="256,162 406,238 406,368 256,438 106,368 106,238" fill="none" stroke="#0ea5e9" stroke-width="24" opacity="0.32" filter="url(#pkgGlow)"/>
+  <!-- Isometric package box -->
+  <polygon points="256,166 402,238 402,366 256,434 110,366 110,238" fill="#09152b" stroke="url(#pkgEdge)" stroke-width="15" stroke-linejoin="round"/>
+  <path d="M 110 238 L 256 308 L 402 238" fill="none" stroke="url(#pkgEdge)" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M 256 308 L 256 434" fill="none" stroke="url(#pkgEdge)" stroke-width="14" stroke-linecap="round"/>
+  <!-- Package tape accent -->
+  <path d="M 183 202 L 329 272" fill="none" stroke="#38e8ff" stroke-opacity="0.45" stroke-width="10" stroke-linecap="round"/>
+  <!-- Install arrow pointing into package -->
+  <path d="M 256 86 L 256 218" fill="none" stroke="url(#pkgArrow)" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 204 172 L 256 226 L 308 172" fill="none" stroke="url(#pkgArrow)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

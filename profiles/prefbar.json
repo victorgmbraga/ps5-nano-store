@@ -1,0 +1,27 @@
+{
+  "id": "prefbar",
+  "app_name": "PrefBar",
+  "title_id": "WKPB00001",
+  "port": 18194,
+  "thread_name": "wkpb.elf",
+  "elf_prefix": "nano-store-prefbar",
+  "icon": "assets/prefbar-icon.svg",
+  "web_ui": {
+    "port": 8998,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "PREF00001"
+  ],
+  "payload": {
+    "name": "PrefBar",
+    "process_name": "PrefBar.elf",
+    "repo": "X1NONs/PrefBar",
+    "tag": "v0.4.0",
+    "asset": "Prefbar_V0.4.0.elf",
+    "sha256": "908113b94f2411b258e691b66094ab8e5678021f998f459a5f24498285a4efd4",
+    "deduplicate": true
+  }
+}

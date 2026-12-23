@@ -19,7 +19,7 @@ WebKit exploits are usually loaded by pointing your PS5's DNS at a third-party s
 - **One store for everything.** Launch **Nano Store** directly from your PS5 homescreen (or via a single ELF) to browse, install, batch-update, or uninstall both **Nano Store** utility shortcuts and **[PS5 Nano JB](https://github.com/victorgmbraga/ps5-nano-jb)** over verified HTTPS — with automatic migration of legacy `ps5-nano-loader` / **Nano Manager** installs.
 - **Self-contained cache, no third-party DNS.** After a one-time install, each shortcut's files live in the console's local HTML5 AppCache. No external host is needed.
 - **Fully offline after setup.** Once installed, launch any utility shortcut directly from your PS5 homescreen — no PC, DNS server, or internet connection required (Wobkot Relapse runs fully offline).
-- **Silent, one-shot execution.** Each shortcut embeds a pinned, SHA-256-verified ELF payload. Opening it runs the WebKit exploit on a blank screen, spawns the payload in its own process, applies a RAM-only `SceShellCore` crash guard, and returns automatically to Home. For Web UI apps (**Nano Store**, **File Manager**, and **Web Server**), the same single shortcut acts as both launcher and web-interface opener: if the daemon is not running yet it runs the exploit, suppresses duplicate upstream shortcuts (`FMGR88888` / `FAKE00000`), and opens the Web UI; on subsequent launches in the same boot it detects the running loopback server and jumps straight to the Web UI without re-running the exploit.
+- **Silent, one-shot execution.** Each shortcut embeds a pinned, SHA-256-verified ELF payload. Opening it runs the WebKit exploit on a blank screen, spawns the payload in its own process, applies a RAM-only `SceShellCore` crash guard, and returns automatically to Home. For Web UI apps (**Nano Store**, **File Manager**, **Web Server**, **PKG Manager**, **Garlic Save Manager**, **PrefBar**, **CheatRunner**, **App Dumper**, **PS4Mount**, and **Disk Space Analyzer**), the same single shortcut acts as both launcher and web-interface opener: if the daemon is not running yet it runs the exploit, suppresses duplicate upstream shortcuts, and opens the Web UI; on subsequent launches in the same boot it detects the running loopback server and jumps straight to the Web UI without re-running the exploit.
 - **Isolated and coexists cleanly.** Every profile uses its own PS5 Title ID and loopback AppCache port, and self-heal cache repair surgically clears only the active shortcut's origin in `ApplicationCache.db`, so shortcuts coexist safely with each other, with **Nano JB** (`WKKS00001` / `18182`), and with upstream `WebKit Autoloader` (`WKAL00001` / `18181`).
 
 > Wobkot supports firmwares **3.00–13.60**, while each bundled payload only runs on the firmwares supported by that upstream release.
@@ -110,6 +110,69 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
       <sub><code>WKSV00001</code> &middot; <code>:18190</code></sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/pkg-manager-icon.svg" width="64" alt="PKG Manager" /><br>
+      <b>PKG Manager</b><br>
+      <sub><a href="https://github.com/itsPLK/ps5-pkg-manager">ps5-pkg-manager</a> <code>v1.5.1</code></sub><br>
+      <sub>USB, disc &amp; SMB PKG installer <code>:8844</code></sub><br>
+      <sub><code>WKPK00001</code> &middot; <code>:18192</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/garlic-savemgr-icon.svg" width="64" alt="Garlic Save Manager" /><br>
+      <b>Garlic Save Manager</b><br>
+      <sub><a href="https://github.com/earthonion/garlic-savemgr">garlic-savemgr</a> <code>v2.0.8</code></sub><br>
+      <sub>Save decrypt/encrypt Web UI <code>:8082</code></sub><br>
+      <sub><code>WKGS00001</code> &middot; <code>:18193</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/prefbar-icon.svg" width="64" alt="PrefBar" /><br>
+      <b>PrefBar</b><br>
+      <sub><a href="https://github.com/X1NONs/PrefBar">PrefBar</a> <code>v0.4.0</code></sub><br>
+      <sub>FPS &amp; hardware HUD overlay <code>:8998</code></sub><br>
+      <sub><code>WKPB00001</code> &middot; <code>:18194</code></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/cheatrunner-icon.svg" width="64" alt="CheatRunner" /><br>
+      <b>CheatRunner</b><br>
+      <sub><a href="https://github.com/notmaj0r/CheatRunner">CheatRunner</a> <code>v0.18.1</code></sub><br>
+      <sub>Web cheat &amp; patch trainer <code>:9999</code></sub><br>
+      <sub><code>WKCR00001</code> &middot; <code>:18195</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/ps5-app-dumper-icon.svg" width="64" alt="App Dumper" /><br>
+      <b>App Dumper</b><br>
+      <sub><a href="https://github.com/EchoStretch/ps5-app-dumper">ps5-app-dumper</a> <code>v2.10</code></sub><br>
+      <sub>USB game dumper Web UI <code>:8081</code></sub><br>
+      <sub><code>WKAD00001</code> &middot; <code>:18196</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/ps4mount-icon.svg" width="64" alt="PS4Mount" /><br>
+      <b>PS4Mount</b><br>
+      <sub><a href="https://github.com/gasb07/ps4mount">ps4mount</a> <code>v0.8.0</code></sub><br>
+      <sub>Run PS4 FPKGs from USB <code>:8770</code></sub><br>
+      <sub><code>WKPM00001</code> &middot; <code>:18197</code></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/disk-space-analyzer-icon.svg" width="64" alt="Disk Space Analyzer" /><br>
+      <b>Disk Space Analyzer</b><br>
+      <sub><a href="https://github.com/igorwojda/ps5-disk-space-analyzer">ps5-disk-space-analyzer</a> <code>v1.6.2</code></sub><br>
+      <sub>Storage analyzer Web UI <code>:8833</code></sub><br>
+      <sub><code>WKDA00001</code> &middot; <code>:18198</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/date-time-sync-icon.svg" width="64" alt="Date &amp; Time Sync" /><br>
+      <b>Date &amp; Time Sync</b><br>
+      <sub><a href="https://github.com/kerrdec97/ps5-date-time-sync">ps5-date-time-sync</a> <code>v1.0.0</code></sub><br>
+      <sub>One-shot NTP clock sync</sub><br>
+      <sub><code>WKDT00001</code> &middot; <code>:18200</code></sub>
+    </td>
+    <td align="center" width="33%"></td>
+  </tr>
 </table>
 
 ### Nano JB (`WKKS00001`) — Maintained in [`ps5-nano-jb`](https://github.com/victorgmbraga/ps5-nano-jb)
@@ -134,12 +197,20 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
 | `ps5-smbd` | `catalog` | `nano-store-ps5-smbd_v<ver>.elf` | **SMB Server** | Media tab | `WKSM00001` / `18188` |
 | `web-file-manager` | `catalog` | `nano-store-web-file-manager_v<ver>.elf` | **File Manager** | Media tab | `WKFM00001` / `18189` |
 | `ps5save` | `catalog` | `nano-store-ps5save_v<ver>.elf` | **PS5Save** | Media tab | `WKSV00001` / `18190` |
+| `pkg-manager` | `catalog` | `nano-store-pkg-manager_v<ver>.elf` | **PKG Manager** | Media tab | `WKPK00001` / `18192` |
+| `garlic-savemgr` | `catalog` | `nano-store-garlic-savemgr_v<ver>.elf` | **Garlic Save Manager** | Media tab | `WKGS00001` / `18193` |
+| `prefbar` | `catalog` | `nano-store-prefbar_v<ver>.elf` | **PrefBar** | Media tab | `WKPB00001` / `18194` |
+| `cheatrunner` | `catalog` | `nano-store-cheatrunner_v<ver>.elf` | **CheatRunner** | Media tab | `WKCR00001` / `18195` |
+| `ps5-app-dumper` | `catalog` | `nano-store-ps5-app-dumper_v<ver>.elf` | **App Dumper** | Media tab | `WKAD00001` / `18196` |
+| `ps4mount` | `catalog` | `nano-store-ps4mount_v<ver>.elf` | **PS4Mount** | Media tab | `WKPM00001` / `18197` |
+| `disk-space-analyzer` | `catalog` | `nano-store-disk-space-analyzer_v<ver>.elf` | **Disk Space Analyzer** | Media tab | `WKDA00001` / `18198` |
+| `date-time-sync` | `catalog` | `nano-store-date-time-sync_v<ver>.elf` | **Date &amp; Time Sync** | Media tab | `WKDT00001` / `18200` |
 
 </details>
 
 > **Compatibility note:**
 > - Do **not** launch **PS5 Linux** or **PSWloader** after **kstuff-ng** in the same boot — always launch OS loaders from a clean reboot.
-> - **Nano Store**, **ELF Loader**, **FTP Server**, **Web Server**, **SMB Server**, **File Manager**, and **PS5Save** all run standalone from a cold boot without `kstuff`. If you also want `kstuff-ng` in the same boot, launch utility daemons first (or send them through `ELF Loader`).
+> - **Nano Store**, **ELF Loader**, **FTP Server**, **Web Server**, **SMB Server**, **File Manager**, **PS5Save**, **PKG Manager**, **Garlic Save Manager**, **PrefBar**, **CheatRunner**, **App Dumper**, **Disk Space Analyzer**, and **Date &amp; Time Sync** can be launched standalone from the Media tab; **PS4Mount** (and FPKG installs/launches) requires **Nano JB** (`kstuff-ng`) for fake PKG support.
 
 ## Setup Instructions
 
@@ -168,7 +239,7 @@ Send a single ELF to your PS5 to install, update, or uninstall any shortcut dire
 
 After the one-time install, launch the shortcut directly from the homescreen (**Games** tab for **Nano JB**; **Media** tab for **Nano Store** and all utility apps).
 
-The browser stays intentionally blank during execution, starts the embedded payload automatically, and either closes back to Home or opens the app's Web UI (**Nano Store**, **File Manager**, **Web Server**). There is no `autoload.txt` or runtime payload configuration.
+The browser stays intentionally blank during execution, starts the embedded payload automatically, and either closes back to Home or opens the app's Web UI (**Nano Store**, **File Manager**, **Web Server**, **PKG Manager**, **Garlic Save Manager**, **PrefBar**, **CheatRunner**, **App Dumper**, **PS4Mount**, **Disk Space Analyzer**). There is no `autoload.txt` or runtime payload configuration.
 
 ## Security & Hardening
 

@@ -12,13 +12,13 @@ on:
       - 'launcher/**'
       - 'third_party/**'
       - 'tools/**'
+      - '!tools/test_*'
       - 'Makefile'
       - 'Dockerfile.sdk'
       - 'build_release.sh'
       - 'profiles/nano-store.json'
       - 'assets/nano-store-icon.svg'
       - 'assets/param.json.template'
-      - '.github/workflows/release.yml'
       - '.github/workflows/build-release.yml'
   workflow_dispatch:
     inputs:

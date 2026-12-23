@@ -1,0 +1,27 @@
+{
+  "id": "cheatrunner",
+  "app_name": "CheatRunner",
+  "title_id": "WKCR00001",
+  "port": 18195,
+  "thread_name": "wkcr.elf",
+  "elf_prefix": "nano-store-cheatrunner",
+  "icon": "assets/cheatrunner-icon.svg",
+  "web_ui": {
+    "port": 9999,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "CHTR09999"
+  ],
+  "payload": {
+    "name": "CheatRunner",
+    "process_name": "CheatRunner.elf",
+    "repo": "notmaj0r/CheatRunner",
+    "tag": "v0.18.1",
+    "asset": "CheatRunner.elf",
+    "sha256": "80535260027983f09fc9d131e11e13591de61ef5eeea458825598263862d2ce8",
+    "deduplicate": true
+  }
+}

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="gsmBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#0a1f24"/>
+      <stop offset="100%" stop-color="#050811"/>
+    </linearGradient>
+    <linearGradient id="gsmStroke" gradientUnits="userSpaceOnUse" x1="100" y1="84" x2="412" y2="428">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="50%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="gsmCore" gradientUnits="userSpaceOnUse" x1="256" y1="168" x2="256" y2="352">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bbf7d0"/>
+    </linearGradient>
+    <filter id="gsmGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#gsmBg)"/>
+  <!-- Shield glow -->
+  <path d="M 256 76 L 398 134 L 398 258 C 398 346 336 404 256 438 C 176 404 114 346 114 258 L 114 134 Z" fill="none" stroke="#2dd4bf" stroke-width="24" opacity="0.30" filter="url(#gsmGlow)"/>
+  <!-- Shield body -->
+  <path d="M 256 80 L 394 136 L 394 256 C 394 342 334 398 256 432 C 178 398 118 342 118 256 L 118 136 Z" fill="#091721" stroke="url(#gsmStroke)" stroke-width="16" stroke-linejoin="round"/>
+  <!-- Unlocked crypto padlock (decrypt/encrypt save) -->
+  <path d="M 212 224 L 212 192 C 212 162 232 144 258 144 C 282 144 298 158 302 178" fill="none" stroke="url(#gsmCore)" stroke-width="20" stroke-linecap="round"/>
+  <rect x="184" y="224" width="144" height="114" rx="22" fill="#0d2530" stroke="url(#gsmStroke)" stroke-width="14"/>
+  <circle cx="256" cy="272" r="18" fill="url(#gsmCore)"/>
+  <path d="M 256 286 L 256 314" stroke="url(#gsmCore)" stroke-width="14" stroke-linecap="round"/>
+</svg>

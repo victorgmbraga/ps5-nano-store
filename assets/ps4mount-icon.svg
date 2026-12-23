@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="p4mBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#081a38"/>
+      <stop offset="100%" stop-color="#030712"/>
+    </linearGradient>
+    <linearGradient id="p4mStroke" gradientUnits="userSpaceOnUse" x1="90" y1="110" x2="422" y2="402">
+      <stop offset="0%" stop-color="#38e8ff"/>
+      <stop offset="50%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="p4mPlay" gradientUnits="userSpaceOnUse" x1="210" y1="210" x2="330" y2="330">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#93c5fd"/>
+    </linearGradient>
+    <filter id="p4mGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#p4mBg)"/>
+  <!-- USB external drive glow -->
+  <rect x="92" y="168" width="328" height="218" rx="44" fill="none" stroke="#2563eb" stroke-width="24" opacity="0.35" filter="url(#p4mGlow)"/>
+  <!-- Top USB connector plug -->
+  <rect x="192" y="96" width="128" height="76" rx="16" fill="#0d2144" stroke="url(#p4mStroke)" stroke-width="14"/>
+  <rect x="220" y="120" width="24" height="24" rx="5" fill="#38e8ff"/>
+  <rect x="268" y="120" width="24" height="24" rx="5" fill="#38e8ff"/>
+  <!-- External drive body -->
+  <rect x="96" y="170" width="320" height="216" rx="42" fill="#08152e" stroke="url(#p4mStroke)" stroke-width="16"/>
+  <!-- Play symbol inside mounted drive -->
+  <polygon points="222,226 322,278 222,330" fill="url(#p4mPlay)" stroke="#38e8ff" stroke-width="6" stroke-linejoin="round"/>
+  <!-- Mount indicator bar -->
+  <rect x="148" y="416" width="216" height="16" rx="8" fill="#38e8ff" opacity="0.8"/>
+</svg>

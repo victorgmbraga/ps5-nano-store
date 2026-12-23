@@ -1,0 +1,27 @@
+{
+  "id": "disk-space-analyzer",
+  "app_name": "Disk Space Analyzer",
+  "title_id": "WKDA00001",
+  "port": 18198,
+  "thread_name": "wkda.elf",
+  "elf_prefix": "nano-store-disk-space-analyzer",
+  "icon": "assets/disk-space-analyzer-icon.svg",
+  "web_ui": {
+    "port": 8833,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "DSAN00002"
+  ],
+  "payload": {
+    "name": "Disk Space Analyzer",
+    "process_name": "disk-space-an.elf",
+    "repo": "igorwojda/ps5-disk-space-analyzer",
+    "tag": "v1.6.2",
+    "asset": "disk-space-analyzer-v1.6.2.elf",
+    "sha256": "06d94faabf2bebde1b6fd4733ecdb2cdca488717228a92a9b70f09acd6a906fc",
+    "deduplicate": true
+  }
+}

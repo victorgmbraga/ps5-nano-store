@@ -1,0 +1,27 @@
+{
+  "id": "ps4mount",
+  "app_name": "PS4Mount",
+  "title_id": "WKPM00001",
+  "port": 18197,
+  "thread_name": "wkpm.elf",
+  "elf_prefix": "nano-store-ps4mount",
+  "icon": "assets/ps4mount-icon.svg",
+  "web_ui": {
+    "port": 8770,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "PMNT00001"
+  ],
+  "payload": {
+    "name": "PS4Mount",
+    "process_name": "ps4mount.elf",
+    "repo": "gasb07/ps4mount",
+    "tag": "v0.8.0",
+    "asset": "ps4mount.elf",
+    "sha256": "2f7d548cdb5c2beba631299fa9f1e5c18cca65c648443f9f36ffab9940a6a5ac",
+    "deduplicate": true
+  }
+}
