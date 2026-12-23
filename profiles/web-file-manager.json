@@ -1,0 +1,27 @@
+{
+  "id": "web-file-manager",
+  "app_name": "File Manager",
+  "title_id": "WKFM00001",
+  "port": 18189,
+  "thread_name": "wkfm.elf",
+  "elf_prefix": "nano-store-web-file-manager",
+  "icon": "assets/web-file-manager-icon.svg",
+  "web_ui": {
+    "port": 8888,
+    "path": "/",
+    "probe_path": "/icon0.png",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "FMGR88888"
+  ],
+  "payload": {
+    "name": "Web File Manager",
+    "process_name": "web-file-mgr.elf",
+    "repo": "owendswang/ps5-web-file-manager",
+    "tag": "v1.18",
+    "asset": "web-file-mgr-v1.18.elf",
+    "sha256": "256cea35bffa7e3135561af3dab61e6aa258e91ecd6b6b41348e9a5f382cd9f8",
+    "deduplicate": true
+  }
+}

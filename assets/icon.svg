@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="nanoBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1329"/>
+      <stop offset="100%" stop-color="#04070f"/>
+    </linearGradient>
+    <linearGradient id="nanoHex" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38e8ff"/>
+      <stop offset="50%" stop-color="#0072ff"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="nanoChev" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#93c5fd"/>
+    </linearGradient>
+    <filter id="nanoGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#nanoBg)"/>
+  <polygon points="256,64 422,160 422,352 256,448 90,352 90,160" fill="none" stroke="#0088ff" stroke-width="26" stroke-linejoin="round" opacity="0.32" filter="url(#nanoGlow)"/>
+  <polygon points="256,68 418,162 418,350 256,444 94,350 94,162" fill="#091224" stroke="url(#nanoHex)" stroke-width="18" stroke-linejoin="round"/>
+  <polygon points="256,104 388,180 388,332 256,408 124,332 124,180" fill="none" stroke="#38bdf8" stroke-opacity="0.18" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M 180 250 L 256 172 L 332 250" fill="none" stroke="url(#nanoChev)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 204 316 L 256 264 L 308 316" fill="none" stroke="#38e8ff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+  <circle cx="256" cy="348" r="14" fill="#38e8ff"/>
+</svg>

@@ -1,0 +1,286 @@
+name: Build and Publish Release
+
+on:
+  workflow_call:
+    inputs:
+      prerelease:
+        type: boolean
+        default: false
+      ref:
+        type: string
+      custom_version:
+        type: string
+      profile:
+        type: string
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_TYPE: ${{ inputs.prerelease && 'pre-release' || 'stable' }}
+      CUSTOM_VERSION: ${{ inputs.custom_version }}
+      TARGET_PROFILE: ${{ inputs.profile || 'all' }}
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      full_version: ${{ steps.version.outputs.full_version }}
+      sha: ${{ steps.version.outputs.sha }}
+      mark_latest: ${{ steps.version.outputs.mark_latest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Resolve version, profiles and check for an existing release
+        id: version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          full_version="$(python3 tools/gen_version.py --print)"
+          if [[ -z "$full_version" ]]; then
+            echo "Error: Could not compute version via tools/gen_version.py"
+            exit 1
+          fi
+          target="${TARGET_PROFILE:-all}"
+
+          if [[ "$target" == "all" ]]; then
+            profiles="$(python3 tools/profile_config.py --list | paste -sd' ' -)"
+            build_store="true"
+            tag="v${full_version}"
+            mark_latest="true"
+          elif [[ "$target" == "store" || "$target" == "manager" ]]; then
+            profiles=""
+            build_store="true"
+            if [[ -n "${CUSTOM_VERSION:-}" ]]; then
+              tag="v${full_version}"
+            else
+              tag="vstore-${full_version}"
+            fi
+            mark_latest="false"
+          else
+            profile_id="$(PROFILE="$target" python3 tools/profile_config.py --get id)"
+            profiles="$profile_id"
+            build_store="false"
+            if [[ -n "${CUSTOM_VERSION:-}" ]]; then
+              tag="v${full_version}"
+            else
+              tag="v${profile_id}-${full_version}"
+            fi
+            mark_latest="false"
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Aborting."
+            exit 1
+          fi
+
+          echo "BUILD_VERSION=$full_version" >> "$GITHUB_ENV"
+          echo "BUILD_PROFILES=$profiles" >> "$GITHUB_ENV"
+          echo "BUILD_STORE=$build_store" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          {
+            echo "tag=$tag"
+            echo "full_version=$full_version"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "mark_latest=$mark_latest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run offline and native helper tests
+        run: make test test-native
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build or restore PS5 SDK Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.sdk
+          tags: ps5-nano-store-sdk:latest
+          load: true
+          cache-from: type=gha,scope=ps5-sdk-tls
+          cache-to: type=gha,mode=max,scope=ps5-sdk-tls
+
+      - name: Cache downloaded payloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/*/*.elf
+            build/deps/*/*.sha256
+            build/deps/sqlite/sqlite3.c
+            build/deps/sqlite/sqlite3.h
+            !build/deps/*/*-launcher.elf
+            !build/deps/nano-store/store.elf
+          key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh') }}
+
+      - name: Build Installer ELFs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
+          : > release-assets/manifest.tsv
+
+          for profile in $BUILD_PROFILES; do
+            echo "=== Building profile: $profile ==="
+            PROFILE="$profile" bash build_release.sh
+            elf_prefix="$(PROFILE="$profile" python3 tools/profile_config.py --get elf_prefix)"
+            app_name="$(PROFILE="$profile" python3 tools/profile_config.py --get app_name)"
+            title_id="$(PROFILE="$profile" python3 tools/profile_config.py --get title_id)"
+            elf="${elf_prefix}_v${BUILD_VERSION}.elf"
+            mv "$elf" "release-assets/$elf"
+            printf '%s\t%s\t%s\t%s\n' "$profile" "$app_name" "$title_id" "$elf" >> release-assets/manifest.tsv
+          done
+
+          if [[ "${BUILD_STORE:-false}" == "true" ]]; then
+            echo "=== Building PS5 Nano Store ==="
+            PROFILE=store bash build_release.sh
+            store_elf="nano-store_v${BUILD_VERSION}.elf"
+            mv "$store_elf" "release-assets/$store_elf"
+            printf '%s\n' "$store_elf" > release-assets/store.txt
+          fi
+
+          if [[ "${TARGET_PROFILE:-all}" == "all" ]]; then
+            echo "=== Generating release manifest.json ==="
+            python3 tools/gen_release_manifest.py \
+              --assets-dir release-assets \
+              --version "$BUILD_VERSION" \
+              --tag "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --output release-assets/manifest.json
+          fi
+
+      - name: Upload Installer ELFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-build
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the built commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Download Installer ELFs
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-build
+          path: release-assets
+
+      - name: Publish release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA: ${{ needs.build.outputs.sha }}
+          MARK_LATEST: ${{ needs.build.outputs.mark_latest }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          SOURCE_REF: ${{ inputs.ref || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          title="$TAG"
+          flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            title="$TAG (pre-release)"
+            flags+=(--prerelease)
+          elif [[ "$MARK_LATEST" == "true" ]]; then
+            flags+=(--latest)
+          else
+            flags+=(--latest=false)
+          fi
+
+          previous_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [[ -n "$previous_tag" ]]; then
+            changelog="**Full Changelog** (since [$previous_tag](https://github.com/$REPO/releases/tag/$previous_tag)): https://github.com/$REPO/compare/$previous_tag...$TAG"
+          else
+            changelog="First Release."
+          fi
+
+          elf_files=()
+          has_pswloader="false"
+          store_elf=""
+          if [[ -f release-assets/store.txt ]]; then
+            store_elf="$(cat release-assets/store.txt)"
+            if [[ -n "$store_elf" ]]; then
+              elf_files+=("release-assets/$store_elf")
+            fi
+          fi
+          if [[ -f release-assets/manifest.json ]]; then
+            elf_files+=("release-assets/manifest.json")
+          fi
+          while IFS=$'\t' read -r _profile _app_name _title_id elf; do
+            [[ -n "$elf" ]] || continue
+            elf_files+=("release-assets/$elf")
+            if [[ "$_profile" == "pswloader" ]]; then
+              has_pswloader="true"
+            fi
+          done < release-assets/manifest.tsv
+
+          if [[ "${#elf_files[@]}" -eq 0 ]]; then
+            echo "Error: release-assets listed no files." >&2
+            exit 1
+          fi
+
+          {
+            if [[ "$PRERELEASE" == "true" ]]; then
+              printf '> [!WARNING]\n> This is a pre-release / test build from branch `%s`. It is intended for early testing and may contain bugs, experimental features, or unfinished changes.\n\n' "$SOURCE_REF"
+            fi
+            if [[ -n "$store_elf" ]]; then
+              printf '## PS5 Nano Store (Recommended)\n\n'
+              printf 'Send a single ELF to your PS5 to browse, install, batch-update, or uninstall Nano Store and Nano JB shortcuts directly from the PS5 browser:\n\n'
+              printf -- '- Run directly: [%s](https://github.com/%s/releases/download/%s/%s)\n' \
+                "$store_elf" "$REPO" "$TAG" "$store_elf"
+              if [[ -f release-assets/manifest.json ]]; then
+                printf -- '- Release metadata: [manifest.json](https://github.com/%s/releases/download/%s/manifest.json)\n' \
+                  "$REPO" "$TAG"
+              fi
+              printf '\n'
+            fi
+            if [[ -s release-assets/manifest.tsv ]]; then
+              cat <<'HEADER'
+          ## Individual Profile Installers
+
+          | Profile | Homescreen App | Title ID | File |
+          |---|---|---|---|
+          HEADER
+              while IFS=$'\t' read -r profile app_name title_id elf; do
+                [[ -n "$elf" ]] || continue
+                printf '| `%s` | %s | `%s` | [%s](https://github.com/%s/releases/download/%s/%s) |\n' \
+                  "$profile" "$app_name" "$title_id" "$elf" "$REPO" "$TAG" "$elf"
+              done < release-assets/manifest.tsv
+            fi
+            printf '\n## Licenses & Third-Party Notices\n\n'
+            printf 'The installer and launcher components are licensed under [GPL-3.0](https://github.com/%s/blob/%s/LICENSE). Corresponding source links and full notices for all bundled payloads are listed in [THIRD_PARTY_NOTICES.md](https://github.com/%s/blob/%s/THIRD_PARTY_NOTICES.md).\n' \
+              "$REPO" "$SHA" "$REPO" "$SHA"
+            if [[ "$has_pswloader" == "true" ]]; then
+              printf '\n> **PSWloader Notice (`PolyForm-Noncommercial-1.0.0`, noncommercial use only):**\n'
+              printf '> `Required Notice: Copyright (c) 2026, the authors of PSWloader (https://github.com/mr-Native/PSWloader)`\n'
+              printf '> License terms: https://polyformproject.org/licenses/noncommercial/1.0.0\n'
+            fi
+            printf '\n---\n\n%s\n' "$changelog"
+          } > release_body.md
+
+          gh release create "$TAG" --target "$SHA" --title "$title" \
+            --notes-file release_body.md "${flags[@]}" "${elf_files[@]}"

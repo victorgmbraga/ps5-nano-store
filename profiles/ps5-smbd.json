@@ -1,0 +1,18 @@
+{
+  "id": "ps5-smbd",
+  "app_name": "SMB Server",
+  "title_id": "WKSM00001",
+  "port": 18188,
+  "thread_name": "wksm.elf",
+  "elf_prefix": "nano-store-ps5-smbd",
+  "icon": "assets/ps5-smbd-icon.svg",
+  "payload": {
+    "name": "ps5-smbd",
+    "process_name": "ps5-smbd.elf",
+    "repo": "Marice/ps5-smbd",
+    "tag": "v0.3.0",
+    "asset": "ps5-smbd.elf",
+    "sha256": "577ae81e1e6214d74934b7de39a19bd515f30bf76cb0958233092b5d6dfa8dff",
+    "deduplicate": true
+  }
+}

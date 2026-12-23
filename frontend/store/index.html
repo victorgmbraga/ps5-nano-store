@@ -1,0 +1,1388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PS5 Nano Store</title>
+  <style>
+    :root {
+      --bg-0: #060b16;
+      --bg-1: #0b1427;
+      --card: rgba(13, 24, 46, 0.9);
+      --card-hover: rgba(18, 34, 64, 0.96);
+      --card-selected: rgba(14, 42, 74, 0.96);
+      --border: rgba(120, 178, 255, 0.16);
+      --border-strong: rgba(56, 232, 255, 0.72);
+      --cyan: #38e8ff;
+      --blue: #1e88ff;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --text: #eef5ff;
+      --muted: #93a9ca;
+      --dim: #687f9f;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(900px 500px at 14% -8%, rgba(0, 145, 255, 0.18), transparent 62%),
+        radial-gradient(760px 460px at 88% 4%, rgba(56, 232, 255, 0.12), transparent 60%),
+        linear-gradient(180deg, #070d1b 0%, #050912 100%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 24px 28px 30px 28px;
+    }
+
+    /* Header */
+    .topbar {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      grid-gap: 14px;
+      gap: 14px;
+      padding: 18px 22px;
+      background: rgba(10, 19, 38, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.36);
+      margin-bottom: 22px;
+    }
+
+    .brand {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+    }
+
+    .brand-icon {
+      width: 54px;
+      height: 54px;
+      border-radius: 13px;
+      margin-right: 16px;
+      box-shadow: 0 6px 20px rgba(56, 232, 255, 0.22);
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0 0 4px 0;
+      font-size: 23px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .meta-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .meta-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(56, 232, 255, 0.12);
+      border: 1px solid rgba(56, 232, 255, 0.28);
+      color: var(--cyan);
+      font-weight: 600;
+      margin-right: 8px;
+    }
+
+    .meta-pill.green {
+      background: rgba(52, 211, 153, 0.13);
+      border-color: rgba(52, 211, 153, 0.3);
+      color: var(--green);
+    }
+
+    .meta-pill.amber {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.34);
+      color: var(--amber);
+    }
+
+    .meta-pill.muted {
+      background: rgba(147, 169, 202, 0.1);
+      border-color: rgba(147, 169, 202, 0.22);
+      color: var(--muted);
+    }
+
+    .top-actions {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      grid-gap: 10px;
+      gap: 10px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-block;
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(130, 185, 255, 0.24);
+      background: rgba(18, 34, 64, 0.92);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: rgba(26, 48, 88, 0.98);
+      border-color: rgba(56, 232, 255, 0.55);
+    }
+
+    .btn:focus {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0095ff 0%, #00d2ff 100%);
+      border-color: rgba(120, 235, 255, 0.7);
+      color: #031120;
+      font-weight: 700;
+      box-shadow: 0 8px 22px rgba(0, 175, 255, 0.28);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #1aa3ff 0%, #44e2ff 100%);
+      border-color: #9bf3ff;
+    }
+
+    .btn-update {
+      background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
+      border-color: rgba(253, 224, 71, 0.7);
+      color: #1c1202;
+      font-weight: 700;
+      box-shadow: 0 8px 20px rgba(245, 158, 11, 0.25);
+    }
+
+    .btn-update:hover:not(:disabled) {
+      background: linear-gradient(135deg, #fbbf24 0%, #fde047 100%);
+    }
+
+    .btn-danger-ghost {
+      min-height: 32px;
+      padding: 5px 11px;
+      font-size: 12px;
+      border-radius: 9px;
+      background: rgba(248, 113, 113, 0.1);
+      border-color: rgba(248, 113, 113, 0.28);
+      color: #fca5a5;
+    }
+
+    .btn-danger-ghost:hover:not(:disabled) {
+      background: rgba(248, 113, 113, 0.22);
+      border-color: rgba(248, 113, 113, 0.65);
+      color: #fff;
+    }
+
+    .btn-danger-confirm {
+      min-height: 32px;
+      padding: 5px 11px;
+      font-size: 12px;
+      border-radius: 9px;
+      background: #dc2626;
+      border-color: #fca5a5;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .btn-subtle {
+      min-height: 34px;
+      padding: 6px 12px;
+      font-size: 13px;
+      border-radius: 9px;
+      background: rgba(15, 28, 54, 0.75);
+      color: var(--muted);
+    }
+
+    /* Banners */
+    .banner {
+      padding: 16px 20px;
+      border-radius: 15px;
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+      background: rgba(13, 24, 46, 0.92);
+    }
+
+    .banner.info {
+      border-color: rgba(56, 232, 255, 0.42);
+      background: rgba(10, 32, 58, 0.92);
+    }
+
+    .banner.error {
+      border-color: rgba(248, 113, 113, 0.5);
+      background: rgba(56, 16, 24, 0.88);
+    }
+
+    .banner.success {
+      border-color: rgba(52, 211, 153, 0.48);
+      background: rgba(10, 44, 36, 0.88);
+    }
+
+    .banner-head {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .banner-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .banner-sub {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .progress-track {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+      margin: 10px 0 6px 0;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0088ff 0%, #38e8ff 100%);
+      transition: width 0.25s ease;
+    }
+
+    .result-grid {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .result-chip {
+      padding: 6px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0 8px 8px 0;
+      border: 1px solid transparent;
+    }
+
+    .result-chip.ok {
+      background: rgba(52, 211, 153, 0.15);
+      border-color: rgba(52, 211, 153, 0.38);
+      color: #6ee7b7;
+    }
+
+    .result-chip.fail {
+      background: rgba(248, 113, 113, 0.16);
+      border-color: rgba(248, 113, 113, 0.45);
+      color: #fca5a5;
+    }
+
+    /* Sections */
+    .section {
+      margin-bottom: 26px;
+    }
+
+    .section-head {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: flex-end;
+      align-items: flex-end;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .section-desc {
+      margin: 3px 0 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .section-tools .btn {
+      margin-left: 8px;
+    }
+
+    .grid-variants {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-gap: 14px;
+      gap: 14px;
+    }
+
+    .grid-apps {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+      grid-gap: 14px;
+      gap: 14px;
+    }
+
+    @media (max-width: 900px) {
+      .grid-variants {
+        grid-template-columns: 1fr;
+      }
+      .shell {
+        padding: 16px 14px 24px 14px;
+      }
+    }
+
+    /* Cards */
+    .card {
+      position: relative;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      padding: 15px 16px;
+      border-radius: 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .card:hover {
+      background: var(--card-hover);
+      border-color: rgba(120, 185, 255, 0.35);
+    }
+
+    .card.selected {
+      background: var(--card-selected);
+      border-color: var(--border-strong);
+      box-shadow: 0 0 0 1px rgba(56, 232, 255, 0.25), 0 12px 28px rgba(0, 140, 255, 0.18);
+    }
+
+    .card.disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+
+    .card-top {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: flex-start;
+      align-items: flex-start;
+      margin-bottom: 12px;
+    }
+
+    .app-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 13px;
+      margin-right: 13px;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      background: #0a1326;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .card-main {
+      -webkit-flex: 1;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .card-title-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+
+    .card-name {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-right: 8px;
+    }
+
+    .card-sub {
+      color: var(--muted);
+      font-size: 12.5px;
+      margin-top: 3px;
+    }
+
+    .selector {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: 2px solid rgba(147, 169, 202, 0.45);
+      background: rgba(6, 12, 26, 0.8);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      font-size: 14px;
+      font-weight: 800;
+      color: #031120;
+    }
+
+    .selector.radio {
+      border-radius: 999px;
+    }
+
+    .card.selected .selector {
+      background: var(--cyan);
+      border-color: var(--cyan);
+      box-shadow: 0 0 12px rgba(56, 232, 255, 0.5);
+    }
+
+    .card-foot {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid rgba(120, 178, 255, 0.1);
+      font-size: 12px;
+      color: var(--dim);
+    }
+
+    .foot-left {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+    }
+
+    .status-badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      margin-right: 8px;
+    }
+
+    .status-badge.installed {
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--green);
+      border: 1px solid rgba(52, 211, 153, 0.34);
+    }
+
+    .status-badge.update {
+      background: rgba(251, 191, 36, 0.16);
+      color: var(--amber);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+    }
+
+    .status-badge.legacy {
+      background: rgba(251, 191, 36, 0.14);
+      color: #fcd34d;
+      border: 1px solid rgba(251, 191, 36, 0.34);
+    }
+
+    .status-badge.available {
+      background: rgba(147, 169, 202, 0.1);
+      color: var(--muted);
+      border: 1px solid rgba(147, 169, 202, 0.18);
+    }
+
+    .code-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+
+    /* Footer Action Bar (in normal flow so it never covers cards) */
+    .actionbar {
+      margin-top: 8px;
+      background: rgba(10, 19, 38, 0.94);
+      border: 1px solid rgba(120, 178, 255, 0.24);
+      border-radius: 16px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
+    }
+
+    .actionbar-inner {
+      padding: 16px 20px;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      grid-gap: 12px;
+      gap: 12px;
+    }
+
+    .selection-summary {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .selection-summary strong {
+      color: var(--text);
+    }
+
+    .actionbar-buttons {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      grid-gap: 10px;
+      gap: 10px;
+    }
+
+    .empty-state {
+      padding: 36px 24px;
+      text-align: center;
+      border-radius: 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img id="brandIcon" class="brand-icon" alt="PS5 Nano Store" />
+        <div>
+          <h1>PS5 Nano Store</h1>
+          <div class="meta-row" id="headerMeta">
+            <span class="meta-pill muted">Connecting...</span>
+          </div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn btn-update" id="btnTopUpdate" disabled>Update Installed</button>
+        <button type="button" class="btn" id="btnRefresh">Refresh</button>
+        <button type="button" class="btn" id="btnExit">Exit</button>
+      </div>
+    </header>
+
+    <div id="flashBanner" class="banner hidden"></div>
+    <div id="errorBanner" class="banner error hidden"></div>
+    <div id="jobBanner" class="banner info hidden"></div>
+
+    <div id="loadingBox" class="empty-state">
+      Fetching latest release manifest from GitHub Releases...
+    </div>
+
+    <main id="catalogView" class="hidden">
+      <section class="section" id="variantsSection">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Nano JB Variant (Games Tab &middot; WKKS00001)</h2>
+            <p class="section-desc">
+              Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. All variants install as <strong>Nano JB</strong> (<code>WKKS00001</code>, Games tab 1st slot, RAM-only auto-hide). Pick one to install or switch, or leave unselected.
+            </p>
+          </div>
+          <div class="section-tools" id="variantTools"></div>
+        </div>
+        <div class="grid-variants" id="variantsGrid"></div>
+      </section>
+
+      <section class="section" id="appsSection">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Additional Shortcuts (Media Tab)</h2>
+            <p class="section-desc">
+              Independent offline homescreen apps. Each has its own Title ID and can be installed or uninstalled individually.
+            </p>
+          </div>
+          <div class="section-tools">
+            <button type="button" class="btn btn-subtle" id="btnSelectAll">Select All</button>
+            <button type="button" class="btn btn-subtle" id="btnClearSel">Clear Selection</button>
+          </div>
+        </div>
+        <div class="grid-apps" id="appsGrid"></div>
+      </section>
+    </main>
+
+    <section class="section hidden" id="offlineSection">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">Locally Installed Shortcuts (Offline Mode)</h2>
+          <p class="section-desc">
+            Detected under <code>/user/app/</code>. You can still uninstall managed shortcuts while offline.
+          </p>
+        </div>
+      </div>
+      <div class="grid-apps" id="offlineGrid"></div>
+    </section>
+
+    <footer class="actionbar">
+      <div class="actionbar-inner">
+        <div class="selection-summary" id="selectionSummary">
+          Select apps above to install, or update all installed apps.
+        </div>
+        <div class="actionbar-buttons">
+          <button type="button" class="btn" id="btnReinstall" disabled>Reinstall All</button>
+          <button type="button" class="btn btn-update" id="btnUpdateAll" disabled>Update Installed</button>
+          <button type="button" class="btn btn-primary" id="btnInstallSel" disabled>Install Selected</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var ICONS = /*[[ICONS_JSON]]*/{};
+    var ICON_URI_CACHE = {};
+
+    var VARIANT_LABELS = {
+      'kstuff-ng': 'Nano JB — kstuff-ng',
+      'kstuff-shadowmount': 'Nano JB — kstuff-ng + ShadowMountPlus',
+      'kstuff-shadowmount-nanodns': 'Nano JB — kstuff-ng + ShadowMountPlus + nanoDNS'
+    };
+
+    var state = {
+      status: null,
+      selectedVariant: null,
+      selectedApps: {},
+      confirmUninstallTid: null,
+      dismissedJobSummary: '',
+      flash: null,
+      busyRequest: false,
+      pollTimer: null
+    };
+
+    var isDemo = false;
+    try {
+      if (typeof location !== 'undefined' && location.search &&
+          location.search.indexOf('demo=1') !== -1) {
+        isDemo = true;
+      }
+    } catch (_) {}
+
+    function iconUri(id) {
+      var key = (id && ICONS[id]) ? id : 'icon';
+      if (!ICON_URI_CACHE[key]) {
+        var svg = ICONS[key] || '';
+        ICON_URI_CACHE[key] = svg
+          ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+          : '';
+      }
+      return ICON_URI_CACHE[key];
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatSize(bytes) {
+      var n = Number(bytes) || 0;
+      if (n <= 0) return '';
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      return Math.max(1, Math.round(n / 1024)) + ' KB';
+    }
+
+    function displayName(p) {
+      if (VARIANT_LABELS[p.id]) return VARIANT_LABELS[p.id];
+      return p.app_name || p.id;
+    }
+
+    function apiPost(path, payload) {
+      if (isDemo) {
+        return Promise.resolve({ ok: true, data: { ok: true, message: 'Demo mode action simulated.' } });
+      }
+      return fetch(path, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-WKALI-Request': '1'
+        },
+        body: payload ? JSON.stringify(payload) : '{}'
+      }).then(function (resp) {
+        return resp.json().catch(function () { return { ok: resp.ok }; }).then(function (data) {
+          return { ok: resp.ok, status: resp.status, data: data };
+        });
+      });
+    }
+
+    function showFlash(kind, text) {
+      state.flash = { kind: kind, text: text };
+      renderBanners();
+    }
+
+    function getSelectedIds() {
+      var ids = [];
+      if (state.selectedVariant) {
+        ids.push(state.selectedVariant);
+      }
+      var keys = Object.keys(state.selectedApps);
+      for (var i = 0; i < keys.length; i++) {
+        if (state.selectedApps[keys[i]]) {
+          ids.push(keys[i]);
+        }
+      }
+      return ids;
+    }
+
+    function getProfiles() {
+      return (state.status && state.status.profiles) ? state.status.profiles : [];
+    }
+
+    function isVariantProfile(p) {
+      return p.id === 'kstuff-ng' || p.variant_of === 'kstuff-ng' || p.title_id === 'WKKS00001';
+    }
+
+    function isBusy() {
+      var s = state.status;
+      return state.busyRequest || (s && s.job && s.job.running);
+    }
+
+    function renderHeader() {
+      var brandIcon = document.getElementById('brandIcon');
+      if (brandIcon && !brandIcon.getAttribute('src')) {
+        brandIcon.src = iconUri('nano-store');
+      }
+
+      var meta = document.getElementById('headerMeta');
+      var s = state.status;
+      if (!s) {
+        meta.innerHTML = '<span class="meta-pill muted">Connecting...</span>';
+        return;
+      }
+
+      var pills = [];
+      if (s.jb_tag) {
+        pills.push('<span class="meta-pill">Nano JB ' + escapeHtml(s.jb_tag) + '</span>');
+      }
+      if (s.release_tag) {
+        pills.push('<span class="meta-pill">Nano Store ' + escapeHtml(s.release_tag) + '</span>');
+      } else if (!s.jb_tag && s.manifest_state === 'loading') {
+        pills.push('<span class="meta-pill">Loading catalog...</span>');
+      } else if (!s.jb_tag && s.manifest_state === 'error') {
+        pills.push('<span class="meta-pill amber">Offline / Manifest Error</span>');
+      }
+
+      var instCount = s.installed_count || (s.local_installed ? s.local_installed.length : 0);
+      pills.push('<span class="meta-pill green">' + instCount + ' installed</span>');
+
+      if (s.updates_count > 0) {
+        pills.push('<span class="meta-pill amber">' + s.updates_count + ' update' +
+                   (s.updates_count === 1 ? '' : 's') + ' available</span>');
+      } else if (s.manifest_state === 'ready' && instCount > 0) {
+        pills.push('<span class="meta-pill muted">All up to date</span>');
+      }
+
+      if (s.manager_version) {
+        pills.push('<span style="color:var(--dim)">Store v' + escapeHtml(s.manager_version) + '</span>');
+      }
+      meta.innerHTML = pills.join('');
+
+      var topUpd = document.getElementById('btnTopUpdate');
+      var canUpdate = s.manifest_state === 'ready' && s.updates_count > 0 && !isBusy();
+      topUpd.disabled = !canUpdate;
+      topUpd.textContent = s.updates_count > 0
+        ? 'Update Installed (' + s.updates_count + ')'
+        : 'Update Installed';
+
+      document.getElementById('btnRefresh').disabled = isBusy() || s.manifest_state === 'loading';
+      document.getElementById('btnExit').disabled = isBusy();
+    }
+
+    function renderBanners() {
+      var s = state.status;
+      var flashEl = document.getElementById('flashBanner');
+      if (state.flash) {
+        flashEl.className = 'banner ' + (state.flash.kind || 'info');
+        flashEl.innerHTML =
+          '<div class="banner-head" style="margin-bottom:0">' +
+            '<div class="banner-title">' + escapeHtml(state.flash.text) + '</div>' +
+            '<button type="button" class="btn btn-subtle" id="btnCloseFlash">Dismiss</button>' +
+          '</div>';
+        flashEl.classList.remove('hidden');
+        var closeFlash = document.getElementById('btnCloseFlash');
+        if (closeFlash) {
+          closeFlash.onclick = function () {
+            state.flash = null;
+            renderBanners();
+          };
+        }
+      } else {
+        flashEl.classList.add('hidden');
+      }
+
+      var errEl = document.getElementById('errorBanner');
+      if (s && s.manifest_error && (s.manifest_state === 'error' || s.manifest_state === 'ready')) {
+        var partial = s.manifest_state === 'ready';
+        errEl.className = 'banner ' + (partial ? 'info' : 'error');
+        errEl.innerHTML =
+          '<div class="banner-head" style="margin-bottom:4px">' +
+            '<div class="banner-title">' + (partial ? 'Partial online catalog loaded' : 'Unable to load online catalog') + '</div>' +
+            '<button type="button" class="btn btn-subtle" id="btnRetryManifest">Try Again</button>' +
+          '</div>' +
+          '<div class="banner-sub">' + escapeHtml(s.manifest_error) + '</div>';
+        errEl.classList.remove('hidden');
+        var retryBtn = document.getElementById('btnRetryManifest');
+        if (retryBtn) retryBtn.onclick = doRefresh;
+      } else {
+        errEl.classList.add('hidden');
+      }
+
+      var jobEl = document.getElementById('jobBanner');
+      var job = s ? s.job : null;
+      if (job && job.running) {
+        var idx = (job.current_index || 0) + 1;
+        var tot = job.total || 1;
+        var pct = 0;
+        if (job.bytes_total > 0) {
+          pct = Math.min(100, Math.round((job.bytes_done * 100) / job.bytes_total));
+        } else if (job.stage === 'verifying') {
+          pct = 100;
+        } else if (job.stage === 'installing') {
+          pct = 100;
+        }
+        var stageLabel = job.stage === 'downloading'
+          ? 'Downloading ' + formatSize(job.bytes_done) + ' / ' + formatSize(job.bytes_total)
+          : (job.stage === 'verifying'
+            ? 'Verifying SHA-256 checksum...'
+            : (job.stage === 'installing'
+              ? 'Installing shortcut (the PS5 browser will reopen automatically)...'
+              : 'Preparing batch operation...'));
+
+        jobEl.className = 'banner info';
+        jobEl.innerHTML =
+          '<div class="banner-head">' +
+            '<div class="banner-title">[' + idx + '/' + tot + '] ' +
+              escapeHtml(job.current_name || 'Starting...') + '</div>' +
+            '<div class="banner-sub">' + escapeHtml(stageLabel) + '</div>' +
+          '</div>' +
+          '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+          '<div class="banner-sub">The browser closes briefly while each installer runs and reopens when finished.</div>';
+        jobEl.classList.remove('hidden');
+      } else if (job && job.summary && job.summary !== state.dismissedJobSummary &&
+                 job.results && job.results.length > 0) {
+        var allOk = job.failed === 0;
+        var chips = [];
+        for (var i = 0; i < job.results.length; i++) {
+          var r = job.results[i];
+          chips.push(
+            '<span class="result-chip ' + (r.ok ? 'ok' : 'fail') + '">' +
+              (r.ok ? '&#10003; ' : '&#10005; ') + escapeHtml(r.app_name || r.id) +
+              (r.ok ? '' : ' (' + escapeHtml(r.message) + ')') +
+            '</span>'
+          );
+        }
+        jobEl.className = 'banner ' + (allOk ? 'success' : 'error');
+        jobEl.innerHTML =
+          '<div class="banner-head">' +
+            '<div class="banner-title">' + escapeHtml(job.summary) + '</div>' +
+            '<button type="button" class="btn btn-subtle" id="btnDismissJob">Dismiss</button>' +
+          '</div>' +
+          '<div class="result-grid">' + chips.join('') + '</div>';
+        jobEl.classList.remove('hidden');
+        var disBtn = document.getElementById('btnDismissJob');
+        if (disBtn) {
+          disBtn.onclick = function () {
+            state.dismissedJobSummary = job.summary;
+            renderBanners();
+          };
+        }
+      } else {
+        jobEl.classList.add('hidden');
+      }
+    }
+
+    function statusBadgeHtml(p, fallbackVersion) {
+      var targetVer = p.release_version || fallbackVersion || '';
+      if (p.installed) {
+        if (p.legacy) {
+          return '<span class="status-badge legacy">Legacy &rarr; v' + escapeHtml(targetVer) + '</span>';
+        }
+        if (p.update_available) {
+          return '<span class="status-badge update">v' + escapeHtml(p.installed_version) +
+                 ' &rarr; v' + escapeHtml(targetVer) + '</span>';
+        }
+        return '<span class="status-badge installed">Installed &middot; v' +
+               escapeHtml(p.installed_version || targetVer) + '</span>';
+      }
+      return '<span class="status-badge available">Not installed</span>';
+    }
+
+    function uninstallButtonHtml(tid) {
+      var confirming = state.confirmUninstallTid === tid;
+      return '<button type="button" class="btn ' +
+        (confirming ? 'btn-danger-confirm' : 'btn-danger-ghost') +
+        '" data-uninstall="' + escapeHtml(tid) + '"' + (isBusy() ? ' disabled' : '') + '>' +
+        (confirming ? 'Confirm?' : 'Uninstall') +
+      '</button>';
+    }
+
+    function buildCardHtml(p, isRadio, selected, releaseVersion) {
+      var cls = 'card' + (selected ? ' selected' : '') + (isBusy() ? ' disabled' : '');
+      var checkMark = selected ? (isRadio ? '&#9679;' : '&#10003;') : '';
+      var sizeTxt = formatSize(p.size);
+      var showUninstall = p.installed;
+
+      return (
+        '<div class="' + cls + '" data-profile="' + escapeHtml(p.id) + '" data-radio="' + (isRadio ? '1' : '0') + '">' +
+          '<div class="card-top">' +
+            '<img class="app-icon" src="' + iconUri(p.id) + '" alt="" />' +
+            '<div class="card-main">' +
+              '<div class="card-title-row">' +
+                '<div class="card-name">' + escapeHtml(displayName(p)) + '</div>' +
+                '<div class="selector' + (isRadio ? ' radio' : '') + '">' + checkMark + '</div>' +
+              '</div>' +
+              '<div class="card-sub">' + escapeHtml(p.summary || '') + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card-foot">' +
+            '<div class="foot-left">' +
+              statusBadgeHtml(p, releaseVersion) +
+              '<span class="code-tag">' + escapeHtml(p.title_id) + (sizeTxt ? ' &middot; ' + sizeTxt : '') + '</span>' +
+            '</div>' +
+            (showUninstall ? uninstallButtonHtml(p.title_id) : '') +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function bindCardInteractions(container) {
+      var cards = container.querySelectorAll('.card[data-profile]');
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].onclick = function (ev) {
+          if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-uninstall')) {
+            return;
+          }
+          if (isBusy()) return;
+          var id = this.getAttribute('data-profile');
+          var radio = this.getAttribute('data-radio') === '1';
+          state.confirmUninstallTid = null;
+          if (radio) {
+            state.selectedVariant = (state.selectedVariant === id) ? null : id;
+          } else {
+            state.selectedApps[id] = !state.selectedApps[id];
+          }
+          renderCatalog();
+          renderActionBar();
+        };
+      }
+
+      var unBtns = container.querySelectorAll('[data-uninstall]');
+      for (var j = 0; j < unBtns.length; j++) {
+        unBtns[j].onclick = function (ev) {
+          ev.stopPropagation();
+          if (isBusy()) return;
+          var tid = this.getAttribute('data-uninstall');
+          if (state.confirmUninstallTid !== tid) {
+            state.confirmUninstallTid = tid;
+            renderCatalog();
+            renderOffline();
+            return;
+          }
+          state.confirmUninstallTid = null;
+          doUninstall(tid);
+        };
+      }
+    }
+
+    function renderCatalog() {
+      var s = state.status;
+      var loadingBox = document.getElementById('loadingBox');
+      var catalogView = document.getElementById('catalogView');
+
+      if (!s || s.manifest_state === 'loading' || s.manifest_state === 'idle') {
+        loadingBox.classList.remove('hidden');
+        catalogView.classList.add('hidden');
+        return;
+      }
+
+      if (s.manifest_state !== 'ready') {
+        loadingBox.classList.add('hidden');
+        catalogView.classList.add('hidden');
+        return;
+      }
+
+      loadingBox.classList.add('hidden');
+      catalogView.classList.remove('hidden');
+
+      var profiles = getProfiles();
+      var variants = [];
+      var apps = [];
+      for (var i = 0; i < profiles.length; i++) {
+        if (isVariantProfile(profiles[i])) variants.push(profiles[i]);
+        else apps.push(profiles[i]);
+      }
+
+      var varSec = document.getElementById('variantsSection');
+      var varGrid = document.getElementById('variantsGrid');
+      if (variants.length > 0) {
+        varSec.classList.remove('hidden');
+        var varHtml = [];
+        for (var v = 0; v < variants.length; v++) {
+          var vp = variants[v];
+          varHtml.push(buildCardHtml(vp, true, state.selectedVariant === vp.id, s.jb_version || s.release_version));
+        }
+        varGrid.innerHTML = varHtml.join('');
+        bindCardInteractions(varGrid);
+      } else {
+        varSec.classList.add('hidden');
+      }
+
+      var appsSec = document.getElementById('appsSection');
+      var appsGrid = document.getElementById('appsGrid');
+      if (apps.length > 0) {
+        appsSec.classList.remove('hidden');
+        var appHtml = [];
+        for (var a = 0; a < apps.length; a++) {
+          var ap = apps[a];
+          appHtml.push(buildCardHtml(ap, false, !!state.selectedApps[ap.id], s.release_version));
+        }
+        appsGrid.innerHTML = appHtml.join('');
+        bindCardInteractions(appsGrid);
+      } else {
+        appsSec.classList.add('hidden');
+      }
+
+      document.getElementById('btnSelectAll').disabled = isBusy();
+      document.getElementById('btnClearSel').disabled = isBusy();
+    }
+
+    function renderOffline() {
+      var s = state.status;
+      var sec = document.getElementById('offlineSection');
+      var grid = document.getElementById('offlineGrid');
+      if (!s || s.manifest_state === 'ready' || !s.local_installed || s.local_installed.length === 0) {
+        sec.classList.add('hidden');
+        return;
+      }
+
+      sec.classList.remove('hidden');
+      var cards = [];
+      for (var i = 0; i < s.local_installed.length; i++) {
+        var item = s.local_installed[i];
+        var iconKey = item.profile_id || 'icon';
+        var verBadge = item.legacy
+          ? '<span class="status-badge legacy">Legacy</span>'
+          : '<span class="status-badge installed">v' + escapeHtml(item.version) + '</span>';
+        cards.push(
+          '<div class="card disabled">' +
+            '<div class="card-top">' +
+              '<img class="app-icon" src="' + iconUri(iconKey) + '" alt="" />' +
+              '<div class="card-main">' +
+                '<div class="card-name">' + escapeHtml(item.app_name || item.title_id) + '</div>' +
+                '<div class="card-sub">' + escapeHtml(item.profile_id || 'Managed shortcut') + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="card-foot">' +
+              '<div class="foot-left">' + verBadge +
+                '<span class="code-tag">' + escapeHtml(item.title_id) + '</span>' +
+              '</div>' +
+              uninstallButtonHtml(item.title_id) +
+            '</div>' +
+          '</div>'
+        );
+      }
+      grid.innerHTML = cards.join('');
+      bindCardInteractions(grid);
+    }
+
+    function renderActionBar() {
+      var s = state.status;
+      var ids = getSelectedIds();
+      var profiles = getProfiles();
+      var totalBytes = 0;
+      for (var i = 0; i < profiles.length; i++) {
+        if (ids.indexOf(profiles[i].id) !== -1) {
+          totalBytes += Number(profiles[i].size) || 0;
+        }
+      }
+
+      var summary = document.getElementById('selectionSummary');
+      if (ids.length > 0) {
+        summary.innerHTML = '<strong>' + ids.length + ' selected</strong> to install' +
+          (totalBytes > 0 ? ' (' + formatSize(totalBytes) + ' download)' : '');
+      } else if (s && s.updates_count > 0) {
+        summary.innerHTML = '<strong>' + s.updates_count + ' installed app' +
+          (s.updates_count === 1 ? '' : 's') + '</strong> can be updated to the latest release.';
+      } else {
+        summary.textContent = 'Select apps above to install, or update all installed apps.';
+      }
+
+      var ready = s && s.manifest_state === 'ready';
+      var busy = isBusy();
+      var instBtn = document.getElementById('btnInstallSel');
+      instBtn.disabled = !ready || busy || ids.length === 0;
+      instBtn.textContent = ids.length > 0 ? 'Install Selected (' + ids.length + ')' : 'Install Selected';
+
+      var updBtn = document.getElementById('btnUpdateAll');
+      var updates = s ? (s.updates_count || 0) : 0;
+      updBtn.disabled = !ready || busy || updates === 0;
+      updBtn.textContent = updates > 0 ? 'Update Installed (' + updates + ')' : 'Update Installed';
+
+      var reinstBtn = document.getElementById('btnReinstall');
+      var instCount = s ? (s.installed_count || 0) : 0;
+      reinstBtn.disabled = !ready || busy || instCount === 0;
+      reinstBtn.textContent = instCount > 0 ? 'Reinstall All (' + instCount + ')' : 'Reinstall All';
+    }
+
+    function renderAll() {
+      renderHeader();
+      renderBanners();
+      renderCatalog();
+      renderOffline();
+      renderActionBar();
+    }
+
+    function schedulePoll() {
+      if (state.pollTimer) {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = null;
+      }
+      if (isDemo) return;
+      var s = state.status;
+      var fast = !s || s.manifest_state === 'loading' || (s.job && s.job.running);
+      state.pollTimer = setTimeout(fetchStatus, fast ? 800 : 4000);
+    }
+
+    function fetchStatus() {
+      if (isDemo) {
+        state.status = buildDemoStatus();
+        state.selectedVariant = 'kstuff-shadowmount';
+        state.selectedApps = { 'ftpsrv': true, 'web-file-manager': true };
+        renderAll();
+        return;
+      }
+      fetch('/api/status', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          state.status = data;
+          renderAll();
+          schedulePoll();
+        })
+        .catch(function () {
+          schedulePoll();
+        });
+    }
+
+    function doRefresh() {
+      if (isBusy()) return;
+      state.flash = null;
+      state.confirmUninstallTid = null;
+      state.busyRequest = true;
+      renderAll();
+      apiPost('/api/refresh', {}).then(function () {
+        state.busyRequest = false;
+        fetchStatus();
+      }).catch(function () {
+        state.busyRequest = false;
+        renderAll();
+      });
+    }
+
+    function doInstallSelected() {
+      var ids = getSelectedIds();
+      if (ids.length === 0 || isBusy()) return;
+      state.flash = null;
+      state.confirmUninstallTid = null;
+      state.dismissedJobSummary = '';
+      state.busyRequest = true;
+      renderAll();
+      apiPost('/api/install', { ids: ids }).then(function (res) {
+        state.busyRequest = false;
+        if (!res.ok) {
+          showFlash('error', (res.data && res.data.error) || 'Failed to start installation.');
+        } else {
+          state.selectedVariant = null;
+          state.selectedApps = {};
+          showFlash('info', 'Starting batch installation...');
+        }
+        fetchStatus();
+      }).catch(function () {
+        state.busyRequest = false;
+        showFlash('error', 'Connection lost while starting installation.');
+        renderAll();
+      });
+    }
+
+    function doUpdateAll(force) {
+      if (isBusy()) return;
+      state.flash = null;
+      state.confirmUninstallTid = null;
+      state.dismissedJobSummary = '';
+      state.busyRequest = true;
+      renderAll();
+      apiPost('/api/update-all', { force: !!force }).then(function (res) {
+        state.busyRequest = false;
+        if (!res.ok) {
+          showFlash('error', (res.data && res.data.error) || 'Failed to start update.');
+        } else if (res.data && res.data.queued === 0) {
+          showFlash('success', res.data.message || 'All installed apps are already up to date.');
+        } else {
+          showFlash('info', force ? 'Reinstalling all installed apps...' : 'Updating installed apps...');
+        }
+        fetchStatus();
+      }).catch(function () {
+        state.busyRequest = false;
+        showFlash('error', 'Connection lost while starting update.');
+        renderAll();
+      });
+    }
+
+    function doUninstall(tid) {
+      if (isBusy()) return;
+      state.flash = null;
+      state.busyRequest = true;
+      renderAll();
+      apiPost('/api/uninstall', { title_id: tid }).then(function (res) {
+        state.busyRequest = false;
+        if (!res.ok) {
+          showFlash('error', (res.data && res.data.error) || 'Uninstall failed for ' + tid);
+        } else {
+          showFlash('success', 'Uninstalled ' + tid + '. Reboot PS5 if the icon stays cached on the homescreen.');
+        }
+        fetchStatus();
+      }).catch(function () {
+        state.busyRequest = false;
+        showFlash('error', 'Connection lost while uninstalling ' + tid);
+        renderAll();
+      });
+    }
+
+    function doExit() {
+      if (isBusy()) return;
+      state.busyRequest = true;
+      renderAll();
+      apiPost('/api/exit', {}).then(function () {
+        showFlash('info', 'PS5 Nano Store stopped. You can close the browser.');
+        try { if (typeof window.close === 'function') window.close(); } catch (_) {}
+      }).catch(function () {
+        state.busyRequest = false;
+        renderAll();
+      });
+    }
+
+    function buildDemoStatus() {
+      return {
+        manager_version: '1',
+        manifest_state: 'ready',
+        manifest_error: '',
+        release_version: '1',
+        release_tag: 'v1',
+        jb_version: '7',
+        jb_tag: 'v7',
+        generated_at: '2026-12-23T00:00:00Z',
+        installed_count: 4,
+        updates_count: 2,
+        profiles: [
+          { id: 'kstuff-ng', variant_of: '', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05', release_version: '7', release_tag: 'v7', repo: 'victorgmbraga/ps5-nano-jb', size: 1940000, installed: true, title_installed: true, legacy: false, installed_version: '6', update_available: true },
+          { id: 'kstuff-shadowmount', variant_of: 'kstuff-ng', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13', release_version: '7', release_tag: 'v7', repo: 'victorgmbraga/ps5-nano-jb', size: 2210000, installed: false, title_installed: true, legacy: false, installed_version: '', update_available: false },
+          { id: 'kstuff-shadowmount-nanodns', variant_of: 'kstuff-ng', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1)', release_version: '7', release_tag: 'v7', repo: 'victorgmbraga/ps5-nano-jb', size: 2480000, installed: false, title_installed: true, legacy: false, installed_version: '', update_available: false },
+          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v1)', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 2650000, installed: true, title_installed: true, legacy: false, installed_version: '1', update_available: false },
+          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4-PRE3.1', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 3650000, installed: true, title_installed: true, legacy: false, installed_version: '1', update_available: false },
+          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 540000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
+          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '1', release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 510000, installed: true, title_installed: true, legacy: false, installed_version: '1', update_available: false }
+        ],
+        local_installed: [],
+        job: { running: false, action: '', stage: '', total: 0, completed: 0, failed: 0, current_index: 0, current_id: '', current_name: '', bytes_done: 0, bytes_total: 0, summary: '', results: [] }
+      };
+    }
+
+    document.getElementById('btnRefresh').onclick = doRefresh;
+    document.getElementById('btnExit').onclick = doExit;
+    document.getElementById('btnTopUpdate').onclick = function () { doUpdateAll(false); };
+    document.getElementById('btnUpdateAll').onclick = function () { doUpdateAll(false); };
+    document.getElementById('btnReinstall').onclick = function () { doUpdateAll(true); };
+    document.getElementById('btnInstallSel').onclick = doInstallSelected;
+    document.getElementById('btnSelectAll').onclick = function () {
+      if (isBusy()) return;
+      var profiles = getProfiles();
+      for (var i = 0; i < profiles.length; i++) {
+        if (!isVariantProfile(profiles[i])) {
+          state.selectedApps[profiles[i].id] = true;
+        }
+      }
+      renderCatalog();
+      renderActionBar();
+    };
+    document.getElementById('btnClearSel').onclick = function () {
+      if (isBusy()) return;
+      state.selectedVariant = null;
+      state.selectedApps = {};
+      renderCatalog();
+      renderActionBar();
+    };
+
+    fetchStatus();
+  })();
+  </script>
+</body>
+</html>

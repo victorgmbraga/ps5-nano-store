@@ -1,0 +1,27 @@
+{
+  "id": "websrv",
+  "app_name": "Web Server",
+  "title_id": "WKWS00001",
+  "port": 18187,
+  "thread_name": "wkws.elf",
+  "elf_prefix": "nano-store-websrv",
+  "icon": "assets/websrv-icon.svg",
+  "web_ui": {
+    "port": 8080,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "FAKE00000"
+  ],
+  "payload": {
+    "name": "websrv",
+    "process_name": "websrv.elf",
+    "repo": "ps5-payload-dev/websrv",
+    "tag": "v0.35",
+    "asset": "websrv-ps5.elf",
+    "sha256": "25501b41887a42789792d1367edd2fc892454bfe6b0b1519bc36456a581f264c",
+    "deduplicate": true
+  }
+}

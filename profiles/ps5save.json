@@ -1,0 +1,18 @@
+{
+  "id": "ps5save",
+  "app_name": "PS5Save",
+  "title_id": "WKSV00001",
+  "port": 18190,
+  "thread_name": "wksv.elf",
+  "elf_prefix": "nano-store-ps5save",
+  "icon": "assets/ps5save-icon.svg",
+  "payload": {
+    "name": "PS5Save",
+    "process_name": "ps5save.elf",
+    "repo": "heni0xyz/PS5Save",
+    "tag": "v4",
+    "asset": "backup.elf",
+    "sha256": "4ad1d8c60e62a0a8a1e55c5241116e9b5a6e7e14f7989e7fa3b62ef862e0e844",
+    "deduplicate": true
+  }
+}

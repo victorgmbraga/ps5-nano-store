@@ -1,0 +1,18 @@
+{
+  "id": "pswloader",
+  "app_name": "PSWloader",
+  "title_id": "WKPW00001",
+  "port": 18183,
+  "thread_name": "wkpw.elf",
+  "elf_prefix": "nano-store-pswloader",
+  "icon": "assets/pswloader-icon.svg",
+  "payload": {
+    "name": "PSWloader",
+    "process_name": "PSWloader.elf",
+    "repo": "mr-Native/PSWloader",
+    "tag": "v1.4-PRE3.1",
+    "asset": "PSWloader.elf",
+    "sha256": "b2c34d19d1b6d5258b66f376d3563413c85c431c164606fa45105b38d845e77c",
+    "deduplicate": true
+  }
+}

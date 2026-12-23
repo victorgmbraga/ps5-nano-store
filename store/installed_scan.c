@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* Detect installed PS5 Nano Store / Nano JB shortcuts and plan safe batch updates. */
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "installed_scan.h"
+#include "manifest_parse.h"
+
+static const char *const k_builtin_title_ids[] = {
+    "WKKS00001", /* kstuff-ng & combo variants */
+    "WKPW00001", /* PSWloader */
+    "WKLN00001", /* PS5 Linux */
+    "WKEL00001", /* ELF Loader */
+    "WKFT00001", /* FTP Server */
+    "WKWS00001", /* Web Server */
+    "WKSM00001", /* SMB Server */
+    "WKFM00001", /* File Manager */
+    "WKSV00001", /* PS5Save */
+    "WKMG00001", /* Nano Store */
+};
+
+static void trim_crlf(char *s) {
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == '\r' || s[len - 1] == '\n' ||
+                       s[len - 1] == ' ' || s[len - 1] == '\t')) {
+        s[--len] = '\0';
+    }
+}
+
+static int read_small_file(const char *path, char *buf, size_t cap, size_t *out_len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, cap - 1, f);
+    int err = ferror(f);
+    fclose(f);
+    if (err) return -1;
+    buf[n] = '\0';
+    if (out_len) *out_len = n;
+    return 0;
+}
+
+int manager_scan_installed(const char *apps_root,
+                           const char *title_id,
+                           InstalledApp *out) {
+    if (!apps_root || !title_id || !out) return -1;
+    memset(out, 0, sizeof(*out));
+    snprintf(out->title_id, sizeof(out->title_id), "%s", title_id);
+
+    char param_path[320];
+    char meta_path[320];
+    snprintf(param_path, sizeof(param_path), "%s/%s/sce_sys/param.json", apps_root, title_id);
+    snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt", apps_root, title_id);
+
+    struct stat st;
+    if (stat(param_path, &st) != 0) {
+        return 0; /* Not installed */
+    }
+    out->installed = 1;
+
+    /* Prefer nano_meta.txt written by newer installers and Manager. */
+    char buf[4096];
+    size_t len = 0;
+    if (read_small_file(meta_path, buf, sizeof(buf), &len) == 0 && len > 0) {
+        char *line = buf;
+        while (line && *line) {
+            char *next = strchr(line, '\n');
+            if (next) *next++ = '\0';
+            trim_crlf(line);
+            char *eq = strchr(line, '=');
+            if (eq) {
+                *eq = '\0';
+                const char *k = line;
+                const char *v = eq + 1;
+                if (strcmp(k, "profile") == 0) {
+                    snprintf(out->profile_id, sizeof(out->profile_id), "%s", v);
+                } else if (strcmp(k, "version") == 0) {
+                    snprintf(out->version, sizeof(out->version), "%s", v);
+                } else if (strcmp(k, "app_name") == 0) {
+                    snprintf(out->app_name, sizeof(out->app_name), "%s", v);
+                } else if (strcmp(k, "repo") == 0) {
+                    snprintf(out->repo, sizeof(out->repo), "%s", v);
+                }
+            }
+            line = next;
+        }
+        if (out->profile_id[0] != '\0' && out->version[0] != '\0') {
+            out->legacy = 0;
+            return 0;
+        }
+    }
+
+    /* Fallback for shortcuts installed before nano_meta.txt existed. */
+    out->legacy = 1;
+    snprintf(out->version, sizeof(out->version), "legacy");
+    if (read_small_file(param_path, buf, sizeof(buf), &len) == 0 && len > 0) {
+        (void)manager_json_extract_string(buf, len, "titleName",
+                                          out->app_name, sizeof(out->app_name));
+    }
+    return 0;
+}
+
+int manager_write_meta(const char *apps_root,
+                       const ManagerProfile *p,
+                       const char *version) {
+    if (!apps_root || !p || !version) return -1;
+    char meta_path[320];
+    snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt",
+             apps_root, p->title_id);
+
+    /* Preserve suppress_app_ids written by the profile's own installer ELF. */
+    char suppress_ids[64] = "";
+    char prev[1024];
+    size_t prev_len = 0;
+    if (read_small_file(meta_path, prev, sizeof(prev), &prev_len) == 0 && prev_len > 0) {
+        char *line = prev;
+        while (line && *line) {
+            char *next = strchr(line, '\n');
+            if (next) *next++ = '\0';
+            trim_crlf(line);
+            if (strncmp(line, "suppress_app_ids=", 17) == 0 && line[17] != '\0') {
+                snprintf(suppress_ids, sizeof(suppress_ids), "%s", line + 17);
+                break;
+            }
+            line = next;
+        }
+    }
+
+    FILE *f = fopen(meta_path, "wb");
+    if (!f) return -1;
+    int rc = fprintf(f, "profile=%s\nversion=%s\ntitle_id=%s\napp_name=%s\n",
+                     p->id, version, p->title_id, p->app_name);
+    if (rc >= 0 && p->repo[0] != '\0') {
+        rc = fprintf(f, "repo=%s\n", p->repo);
+    }
+    if (rc >= 0 && suppress_ids[0] != '\0') {
+        rc = fprintf(f, "suppress_app_ids=%s\n", suppress_ids);
+    }
+    if (fclose(f) != 0 || rc < 0) return -1;
+    return 0;
+}
+
+const ManagerProfile *manager_find_profile(const ManagerManifest *m, const char *id) {
+    if (!m || !id || !id[0]) return NULL;
+    for (size_t i = 0; i < m->profile_count; i++) {
+        if (strcmp(m->profiles[i].id, id) == 0) {
+            return &m->profiles[i];
+        }
+    }
+    return NULL;
+}
+
+const char *manager_profile_target_version(const ManagerManifest *m,
+                                           const ManagerProfile *p) {
+    if (p && p->version[0] != '\0') return p->version;
+    if (m && m->version[0] != '\0') return m->version;
+    return "";
+}
+
+int manager_profile_needs_update(const ManagerManifest *m,
+                                 const ManagerProfile *p,
+                                 const InstalledApp *inst) {
+    if (!p || !inst || !inst->installed) return 0;
+    if (inst->legacy) return 1;
+    const char *target = manager_profile_target_version(m, p);
+    if (target[0] != '\0' && strcmp(inst->version, target) != 0) {
+        return 1;
+    }
+    /* Migrate legacy installs (for example from ps5-nano-loader) to each
+     * profile's authoritative repository even if sequential version numbers
+     * happen to coincide. */
+    if (p->repo[0] != '\0' && strcmp(inst->repo, p->repo) != 0) {
+        return 1;
+    }
+    return 0;
+}
+
+const ManagerProfile *manager_match_installed_variant(const ManagerManifest *m,
+                                                      const InstalledApp *inst) {
+    if (!m || !inst || !inst->installed) return NULL;
+
+    /* 1. Exact profile_id match within the same Title ID */
+    if (inst->profile_id[0] != '\0') {
+        const ManagerProfile *exact = manager_find_profile(m, inst->profile_id);
+        if (exact && strcmp(exact->title_id, inst->title_id) == 0) {
+            return exact;
+        }
+    }
+
+    /* 2. Legacy titleName match (distinguishes kstuff-ng vs kstuff-ng + SM+ etc.) */
+    if (inst->app_name[0] != '\0') {
+        for (size_t i = 0; i < m->profile_count; i++) {
+            const ManagerProfile *p = &m->profiles[i];
+            if (strcmp(p->title_id, inst->title_id) == 0 &&
+                strcmp(p->app_name, inst->app_name) == 0) {
+                return p;
+            }
+        }
+    }
+
+    /* 3. Fallback to base profile (variant_of == "") for that Title ID */
+    for (size_t i = 0; i < m->profile_count; i++) {
+        const ManagerProfile *p = &m->profiles[i];
+        if (strcmp(p->title_id, inst->title_id) == 0 && p->variant_of[0] == '\0') {
+            return p;
+        }
+    }
+
+    /* 4. Final fallback: first profile with that Title ID */
+    for (size_t i = 0; i < m->profile_count; i++) {
+        if (strcmp(m->profiles[i].title_id, inst->title_id) == 0) {
+            return &m->profiles[i];
+        }
+    }
+    return NULL;
+}
+
+size_t manager_plan_update_all(const ManagerManifest *m,
+                               const char *apps_root,
+                               int force,
+                               char out_ids[][48],
+                               size_t max_ids) {
+    if (!m || !apps_root || !out_ids || max_ids == 0) return 0;
+
+    char seen_tids[MANAGER_MAX_PROFILES][16];
+    size_t seen_count = 0;
+    size_t queued = 0;
+
+    for (size_t i = 0; i < m->profile_count && queued < max_ids; i++) {
+        const char *tid = m->profiles[i].title_id;
+        int already = 0;
+        for (size_t j = 0; j < seen_count; j++) {
+            if (strcmp(seen_tids[j], tid) == 0) {
+                already = 1;
+                break;
+            }
+        }
+        if (already) continue;
+        snprintf(seen_tids[seen_count++], 16, "%s", tid);
+
+        InstalledApp inst;
+        if (manager_scan_installed(apps_root, tid, &inst) != 0 || !inst.installed) {
+            continue;
+        }
+
+        const ManagerProfile *matched = manager_match_installed_variant(m, &inst);
+        if (!matched) continue;
+
+        int needs_update = force || manager_profile_needs_update(m, matched, &inst);
+        if (!needs_update) continue;
+
+        snprintf(out_ids[queued++], 48, "%s", matched->id);
+    }
+
+    return queued;
+}
+
+int manager_validate_install_selection(const ManagerManifest *m,
+                                       const char (*ids)[48],
+                                       size_t count,
+                                       char *err_buf,
+                                       size_t err_cap) {
+    if (!m || !ids || count == 0) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "No profiles selected");
+        return -1;
+    }
+    if (count > MANAGER_MAX_PROFILES) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "Too many profiles selected");
+        return -1;
+    }
+
+    char seen_ids[MANAGER_MAX_PROFILES][48];
+    char seen_tids[MANAGER_MAX_PROFILES][16];
+    size_t seen = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        const ManagerProfile *p = manager_find_profile(m, ids[i]);
+        if (!p) {
+            if (err_buf && err_cap) {
+                snprintf(err_buf, err_cap, "Unknown profile: %s", ids[i]);
+            }
+            return -1;
+        }
+        for (size_t j = 0; j < seen; j++) {
+            if (strcmp(seen_ids[j], p->id) == 0) {
+                if (err_buf && err_cap) {
+                    snprintf(err_buf, err_cap, "Duplicate profile selected: %s", p->id);
+                }
+                return -1;
+            }
+            if (strcmp(seen_tids[j], p->title_id) == 0) {
+                if (err_buf && err_cap) {
+                    snprintf(err_buf, err_cap,
+                             "Only one variant may be selected for Title ID %s",
+                             p->title_id);
+                }
+                return -1;
+            }
+        }
+        snprintf(seen_ids[seen], 48, "%s", p->id);
+        snprintf(seen_tids[seen], 16, "%s", p->title_id);
+        seen++;
+    }
+    return 0;
+}
+
+int manager_is_known_title_id(const ManagerManifest *m, const char *title_id) {
+    if (!title_id || strlen(title_id) != 9) return 0;
+    if (strcmp(title_id, "WKAL00001") == 0 || strcmp(title_id, "WKRL00001") == 0) {
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof(k_builtin_title_ids) / sizeof(k_builtin_title_ids[0]); i++) {
+        if (strcmp(k_builtin_title_ids[i], title_id) == 0) return 1;
+    }
+    if (m) {
+        for (size_t i = 0; i < m->profile_count; i++) {
+            if (strcmp(m->profiles[i].title_id, title_id) == 0) return 1;
+        }
+    }
+    return 0;
+}

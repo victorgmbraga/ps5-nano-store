@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="saveBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#071a26"/>
+      <stop offset="100%" stop-color="#040810"/>
+    </linearGradient>
+    <linearGradient id="saveFrame" gradientUnits="userSpaceOnUse" x1="104" y1="88" x2="408" y2="424">
+      <stop offset="0%" stop-color="#34f5c5"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="saveArrow" gradientUnits="userSpaceOnUse" x1="256" y1="214" x2="256" y2="334">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#a7f3d0"/>
+    </linearGradient>
+    <filter id="saveGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#saveBg)"/>
+  <!-- Save cartridge / disk chamfered glow -->
+  <path d="M 104 128 C 104 106 122 88 144 88 L 336 88 L 408 160 L 408 384 C 408 406 390 424 368 424 L 144 424 C 122 424 104 406 104 384 Z" fill="none" stroke="#10b981" stroke-width="24" opacity="0.30" filter="url(#saveGlow)"/>
+  <!-- Save cartridge / disk body -->
+  <path d="M 104 128 C 104 106 122 88 144 88 L 336 88 L 408 160 L 408 384 C 408 406 390 424 368 424 L 144 424 C 122 424 104 406 104 384 Z" fill="#081622" stroke="url(#saveFrame)" stroke-width="16" stroke-linejoin="round"/>
+  <!-- Top shutter label -->
+  <rect x="164" y="88" width="144" height="86" rx="12" fill="#0d2233" stroke="url(#saveFrame)" stroke-width="10"/>
+  <rect x="262" y="108" width="24" height="46" rx="6" fill="#34f5c5"/>
+  <!-- Center backup downward arrow + tray -->
+  <path d="M 256 218 L 256 322" fill="none" stroke="url(#saveArrow)" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 206 276 L 256 328 L 306 276" fill="none" stroke="url(#saveArrow)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 176 364 L 336 364" fill="none" stroke="#34f5c5" stroke-width="18" stroke-linecap="round"/>
+</svg>

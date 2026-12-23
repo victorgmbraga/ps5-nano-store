@@ -1,0 +1,18 @@
+{
+  "id": "elfldr",
+  "app_name": "ELF Loader",
+  "title_id": "WKEL00001",
+  "port": 18185,
+  "thread_name": "wkel.elf",
+  "elf_prefix": "nano-store-elfldr",
+  "icon": "assets/icon.svg",
+  "payload": {
+    "name": "elfldr",
+    "process_name": "elfldr-boot.elf",
+    "repo": "ps5-payload-dev/elfldr",
+    "tag": "v0.28",
+    "asset": "elfldr-ps5.elf",
+    "sha256": "66968bae6159d8fb06125fcd43fb99cf64d6bfdf730c70f37a6f5d056ff63458",
+    "deduplicate": false
+  }
+}

@@ -1,0 +1,27 @@
+#pragma once
+
+#include <microhttpd.h>
+#include <stdatomic.h>
+
+extern atomic_int g_manager_keep_running;
+
+/* Initialize manager HTTP state and mutexes. */
+void manager_http_init(void);
+
+/* Kick off an asynchronous manifest.json fetch from GitHub Releases. */
+void manager_http_start_refresh(void);
+
+/* MHD request handler and cleanup callback. */
+enum MHD_Result manager_http_on_request(void *cls,
+                                        struct MHD_Connection *conn,
+                                        const char *url,
+                                        const char *method,
+                                        const char *version,
+                                        const char *upload_data,
+                                        size_t *upload_data_size,
+                                        void **con_cls);
+
+void manager_http_on_completed(void *cls,
+                               struct MHD_Connection *conn,
+                               void **con_cls,
+                               enum MHD_RequestTerminationCode toe);

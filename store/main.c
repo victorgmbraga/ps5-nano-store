@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* PS5 Nano Store - Online App Store, Installer, Updater & Uninstaller.
+ *
+ * Runs a loopback-only HTTP UI on 127.0.0.1:18199, fetches the latest release
+ * manifest.json catalogs from GitHub Releases over verified HTTPS (libcurl +
+ * mbedTLS), detects installed Nano Store / Nano JB apps under /user/app/, and
+ * downloads/verifies/executes selected or outdated installer ELFs sequentially
+ * via elfldr_spawn().
+ */
+
+#include <arpa/inet.h>
+#include <curl/curl.h>
+#include <microhttpd.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include "browser_close.h"
+#include "elfldr.h"
+#include "http_server.h"
+#include "installer_support.h"
+#include "manager.h"
+#include "ps5_exec.h"
+#include "ps5_launcher.h"
+#include "wkali_version.h"
+
+extern int sceNetCtlInit(void);
+extern int sceUserServiceInitialize(void *);
+
+__attribute__((used)) volatile const char wkmg_version_sig[] =
+    "WKMG_VER:" WKAL_FULL_VERSION;
+
+static struct sockaddr_in loopback_addr;
+
+static void init_loopback_addr(void) {
+    memset(&loopback_addr, 0, sizeof(loopback_addr));
+    loopback_addr.sin_family = AF_INET;
+    loopback_addr.sin_port = htons(MANAGER_PORT);
+    loopback_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#if defined(__FreeBSD__) || defined(__DragonFly__) || \
+    defined(__APPLE__) || defined(__PROSPERO__)
+    loopback_addr.sin_len = sizeof(loopback_addr);
+#endif
+}
+
+int main(void) {
+    syscall(SYS_thr_set_name, -1, MANAGER_THREAD_NAME);
+
+    /* Replace any previous running manager instance. */
+    pid_t prev;
+    while ((prev = elfldr_find_pid(MANAGER_THREAD_NAME)) > 0) {
+        if (kill(prev, SIGKILL) != 0) {
+            break;
+        }
+        sleep(1);
+    }
+
+    installer_log("[WKMG] PS5 Nano Store v%s starting on 127.0.0.1:%d...\n",
+                  WKAL_FULL_VERSION, MANAGER_PORT);
+
+    (void)manager_ps5_init_privileges();
+    (void)sceNetCtlInit();
+    int user_prio = 256;
+    (void)sceUserServiceInitialize(&user_prio);
+
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGTERM, SIG_IGN);
+
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != 0) {
+        installer_notify("PS5 Nano Store: libcurl init failed");
+        return 1;
+    }
+
+    manager_http_init();
+    manager_http_start_refresh();
+
+    init_loopback_addr();
+    struct MHD_Daemon *daemon = MHD_start_daemon(
+        MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_DEBUG,
+        MANAGER_PORT,
+        NULL, NULL,
+        &manager_http_on_request, NULL,
+        MHD_OPTION_SOCK_ADDR, &loopback_addr,
+        MHD_OPTION_NOTIFY_COMPLETED, &manager_http_on_completed, NULL,
+        MHD_OPTION_THREAD_POOL_SIZE, (unsigned int)4,
+        MHD_OPTION_THREAD_STACK_SIZE, (size_t)(256u * 1024u),
+        MHD_OPTION_PER_IP_CONNECTION_LIMIT, (unsigned int)16,
+        MHD_OPTION_END);
+
+    if (!daemon) {
+        installer_notify("PS5 Nano Store: HTTP server failed");
+        curl_global_cleanup();
+        return 1;
+    }
+
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/", MANAGER_PORT);
+    (void)ps5_launch_browser(url);
+
+    while (atomic_load(&g_manager_keep_running)) {
+        usleep(100000);
+    }
+
+    usleep(400000);
+    (void)wkal_close_browser();
+    MHD_stop_daemon(daemon);
+    curl_global_cleanup();
+    return 0;
+}

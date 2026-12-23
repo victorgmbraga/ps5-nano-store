@@ -1,0 +1,18 @@
+{
+  "id": "ps5-linux",
+  "app_name": "PS5 Linux",
+  "title_id": "WKLN00001",
+  "port": 18184,
+  "thread_name": "wkln.elf",
+  "elf_prefix": "nano-store-ps5-linux",
+  "icon": "assets/ps5-linux-icon.svg",
+  "payload": {
+    "name": "PS5 Linux",
+    "process_name": "ps5-linux.elf",
+    "repo": "VivaLaVent/ps5-bazzite-deck",
+    "tag": "v3.5.14",
+    "asset": "bazzite-bootc-loader-v3.5.14.elf",
+    "sha256": "6bc225ba4c9943d3425fad66269d5fe8f3d57bd62a5ba365e37473dcb9e23e99",
+    "deduplicate": true
+  }
+}

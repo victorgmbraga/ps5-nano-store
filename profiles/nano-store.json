@@ -1,0 +1,21 @@
+{
+  "id": "nano-store",
+  "app_name": "Nano Store",
+  "title_id": "WKMG00001",
+  "port": 18191,
+  "thread_name": "wkmn.elf",
+  "elf_prefix": "nano-store-shortcut",
+  "icon": "assets/nano-store-icon.svg",
+  "web_ui": {
+    "port": 18199,
+    "path": "/",
+    "probe_path": "/api/status",
+    "auto_open": false
+  },
+  "payload": {
+    "name": "Nano Store",
+    "process_name": "wkmg.elf",
+    "path": "build/deps/nano-store/store.elf",
+    "deduplicate": false
+  }
+}

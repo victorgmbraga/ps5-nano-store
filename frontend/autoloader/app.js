@@ -1,0 +1,105 @@
+// Direct silent Wobkot/Relapse runner: bypasses remote-loader's socket/queue
+// modules, renders no UI or logs, and closes the browser on completion.
+(function () {
+  'use strict';
+
+  var NR_GETUID = 24;
+  var WEB_UI_PROBE_TIMEOUT_MS = 600;
+
+  function closeBrowser() {
+    function tryClose() {
+      try { if (typeof window.close === 'function') window.close(); } catch (_) {}
+      try {
+        if (window.top && window.top !== window && typeof window.top.close === 'function') {
+          window.top.close();
+        }
+      } catch (_) {}
+    }
+    tryClose();
+    try { if (typeof setTimeout === 'function') setTimeout(tryClose, 150); } catch (_) {}
+  }
+
+  function probeWebUi(probeUrl) {
+    if (!probeUrl || typeof fetch !== 'function') {
+      return Promise.resolve(false);
+    }
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = null;
+      function finish(alive) {
+        if (settled) return;
+        settled = true;
+        if (timer !== null && typeof clearTimeout === 'function') {
+          try { clearTimeout(timer); } catch (_) {}
+        }
+        resolve(alive);
+      }
+      if (typeof setTimeout === 'function') {
+        timer = setTimeout(function () { finish(false); }, WEB_UI_PROBE_TIMEOUT_MS);
+      }
+      try {
+        fetch(probeUrl, { mode: 'no-cors', cache: 'no-store' })
+          .then(function () { finish(true); })
+          .catch(function () { finish(false); });
+      } catch (_) {
+        finish(false);
+      }
+    });
+  }
+
+  async function isJailbroken(chain) {
+    try {
+      var uid = await chain.syscall(NR_GETUID);
+      return (uid.low | 0) === 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function runAutoloader() {
+    // Silence logger and alert calls from the vendored Wobkot runtime.
+    window.writeLog = function () {};
+    window.alert = function () {};
+    window.WKAL_CLOSE_BROWSER = closeBrowser;
+
+    var config = window.WKAL_PAGE || {};
+    var appName = config.appName || 'PS5 Nano Store';
+    if (typeof document !== 'undefined' && config.version) {
+      document.title = appName + ' v' + config.version +
+        (config.buildTime ? ' (built ' + config.buildTime + ')' : '');
+    }
+
+    // Fast path for Web UI profiles: if the daemon's HTTP interface is already
+    // listening on loopback, navigate directly to it without running Wobkot.
+    if (config.webUiUrl) {
+      var alive = await probeWebUi(config.webUiProbeUrl || config.webUiUrl);
+      if (alive) {
+        if (typeof location !== 'undefined' && typeof location.replace === 'function') {
+          location.replace(config.webUiUrl);
+        }
+        return { skipped: true, redirected: true };
+      }
+    }
+
+    var wobkot = window.wobkot;
+    if (!wobkot || typeof wobkot.initialize !== 'function' || typeof wobkot.runRelapse !== 'function') {
+      throw new Error('Wobkot runtime is unavailable');
+    }
+
+    var runtime = await wobkot.initialize();
+    if (await isJailbroken(runtime.chain)) {
+      closeBrowser();
+      return { skipped: true };
+    }
+
+    await wobkot.runRelapse();
+    closeBrowser();
+    return { skipped: false };
+  }
+
+  window.WKAL_RUN_AUTOLOADER = runAutoloader;
+
+  if (!window.WKAL_DISABLE_AUTORUN) {
+    runAutoloader().catch(function () {});
+  }
+}());

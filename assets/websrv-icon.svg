@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="webBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#09192b"/>
+      <stop offset="100%" stop-color="#040810"/>
+    </linearGradient>
+    <linearGradient id="webRing" gradientUnits="userSpaceOnUse" x1="88" y1="88" x2="424" y2="424">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="webCore" gradientUnits="userSpaceOnUse" x1="256" y1="224" x2="256" y2="288">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#99f6e4"/>
+    </linearGradient>
+    <filter id="webGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#webBg)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#14b8a6" stroke-width="24" opacity="0.28" filter="url(#webGlow)"/>
+  <circle cx="256" cy="256" r="168" fill="#081526" stroke="url(#webRing)" stroke-width="18"/>
+  <!-- Latitude & meridian lines -->
+  <ellipse cx="256" cy="256" rx="86" ry="168" fill="none" stroke="url(#webRing)" stroke-width="12" opacity="0.82"/>
+  <line x1="88" y1="256" x2="424" y2="256" stroke="url(#webRing)" stroke-width="12" opacity="0.82"/>
+  <path d="M 118 172 Q 256 206 394 172" fill="none" stroke="#38bdf8" stroke-width="10" stroke-opacity="0.65"/>
+  <path d="M 118 340 Q 256 306 394 340" fill="none" stroke="#38bdf8" stroke-width="10" stroke-opacity="0.65"/>
+  <!-- Center hub badge -->
+  <circle cx="256" cy="256" r="56" fill="#071324" stroke="url(#webRing)" stroke-width="10"/>
+  <path d="M 240 228 L 284 256 L 240 284 Z" fill="url(#webCore)"/>
+</svg>

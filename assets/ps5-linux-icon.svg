@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="lnxBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#0b152c"/>
+      <stop offset="100%" stop-color="#04070f"/>
+    </linearGradient>
+    <linearGradient id="lnxOutline" gradientUnits="userSpaceOnUse" x1="120" y1="74" x2="392" y2="432">
+      <stop offset="0%" stop-color="#38e8ff"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#3b5bff"/>
+    </linearGradient>
+    <linearGradient id="lnxBelly" gradientUnits="userSpaceOnUse" x1="256" y1="208" x2="256" y2="396">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
+    </linearGradient>
+    <linearGradient id="lnxAmber" gradientUnits="userSpaceOnUse" x1="210" y1="168" x2="302" y2="432">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="lnxGlow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#lnxBg)"/>
+  <path d="M 256 78 C 204 78 176 118 176 168 C 176 196 154 232 134 276 C 118 312 130 342 156 340 C 164 378 194 404 256 404 C 318 404 348 378 356 340 C 382 342 394 312 378 276 C 358 232 336 196 336 168 C 336 118 308 78 256 78 Z" fill="none" stroke="#0ea5e9" stroke-width="24" stroke-linejoin="round" opacity="0.34" filter="url(#lnxGlow)"/>
+  <path d="M 156 418 C 156 398 182 390 218 394 L 222 422 C 188 426 156 430 156 418 Z" fill="url(#lnxAmber)"/>
+  <path d="M 356 418 C 356 398 330 390 294 394 L 290 422 C 324 426 356 430 356 418 Z" fill="url(#lnxAmber)"/>
+  <path d="M 256 78 C 204 78 176 118 176 168 C 176 196 154 232 134 276 C 118 312 130 342 156 340 C 164 378 194 404 256 404 C 318 404 348 378 356 340 C 382 342 394 312 378 276 C 358 232 336 196 336 168 C 336 118 308 78 256 78 Z" fill="#091326" stroke="url(#lnxOutline)" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M 256 210 C 206 210 180 256 184 318 C 188 366 216 388 256 388 C 296 388 324 366 328 318 C 332 256 306 210 256 210 Z" fill="url(#lnxBelly)"/>
+  <circle cx="226" cy="144" r="14" fill="#ffffff"/>
+  <circle cx="230" cy="144" r="6" fill="#060c18"/>
+  <circle cx="286" cy="144" r="14" fill="#ffffff"/>
+  <circle cx="282" cy="144" r="6" fill="#060c18"/>
+  <path d="M 226 174 Q 256 160 286 174 Q 256 206 226 174 Z" fill="url(#lnxAmber)"/>
+</svg>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="ftpBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#0b152c"/>
+      <stop offset="100%" stop-color="#04070f"/>
+    </linearGradient>
+    <linearGradient id="ftpFrame" gradientUnits="userSpaceOnUse" x1="88" y1="88" x2="424" y2="424">
+      <stop offset="0%" stop-color="#38e8ff"/>
+      <stop offset="55%" stop-color="#0080ff"/>
+      <stop offset="100%" stop-color="#3b5bff"/>
+    </linearGradient>
+    <linearGradient id="ftpUp" gradientUnits="userSpaceOnUse" x1="200" y1="168" x2="200" y2="334">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#93c5fd"/>
+    </linearGradient>
+    <linearGradient id="ftpDown" gradientUnits="userSpaceOnUse" x1="312" y1="178" x2="312" y2="344">
+      <stop offset="0%" stop-color="#38e8ff"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <filter id="ftpGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#ftpBg)"/>
+  <rect x="84" y="84" width="344" height="344" rx="76" fill="none" stroke="#0088ff" stroke-width="24" opacity="0.30" filter="url(#ftpGlow)"/>
+  <rect x="88" y="88" width="336" height="336" rx="72" fill="#091326" stroke="url(#ftpFrame)" stroke-width="16"/>
+  <rect x="116" y="116" width="280" height="280" rx="48" fill="none" stroke="#38bdf8" stroke-opacity="0.16" stroke-width="4"/>
+  <!-- Upward transfer arrow (left) -->
+  <path d="M 196 332 L 196 178" fill="none" stroke="url(#ftpUp)" stroke-width="28" stroke-linecap="round"/>
+  <path d="M 148 226 L 196 176 L 244 226" fill="none" stroke="url(#ftpUp)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Downward transfer arrow (right) -->
+  <path d="M 316 180 L 316 334" fill="none" stroke="url(#ftpDown)" stroke-width="28" stroke-linecap="round"/>
+  <path d="M 268 286 L 316 336 L 364 286" fill="none" stroke="url(#ftpDown)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

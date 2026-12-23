@@ -1,0 +1,18 @@
+{
+  "id": "ftpsrv",
+  "app_name": "FTP Server",
+  "title_id": "WKFT00001",
+  "port": 18186,
+  "thread_name": "wkft.elf",
+  "elf_prefix": "nano-store-ftpsrv",
+  "icon": "assets/ftpsrv-icon.svg",
+  "payload": {
+    "name": "ftpsrv",
+    "process_name": "ftpsrv.elf",
+    "repo": "ps5-payload-dev/ftpsrv",
+    "tag": "v0.23",
+    "asset": "ftpsrv-ps5.elf",
+    "sha256": "93a20d6279e41af4a3d7c5d19edfa7954711a30e6dee921f7a33f3e447ef2ab9",
+    "deduplicate": true
+  }
+}
