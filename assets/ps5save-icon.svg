@@ -24,8 +24,8 @@
   <!-- Save cartridge / disk body -->
   <path d="M 104 128 C 104 106 122 88 144 88 L 336 88 L 408 160 L 408 384 C 408 406 390 424 368 424 L 144 424 C 122 424 104 406 104 384 Z" fill="#081622" stroke="url(#saveFrame)" stroke-width="16" stroke-linejoin="round"/>
   <!-- Top shutter label -->
-  <rect x="164" y="88" width="144" height="86" rx="12" fill="#0d2233" stroke="url(#saveFrame)" stroke-width="10"/>
-  <rect x="262" y="108" width="24" height="46" rx="6" fill="#34f5c5"/>
+  <rect x="184" y="88" width="144" height="86" rx="12" fill="#0d2233" stroke="url(#saveFrame)" stroke-width="10"/>
+  <rect x="282" y="108" width="24" height="46" rx="6" fill="#34f5c5"/>
   <!-- Center backup downward arrow + tray -->
   <path d="M 256 218 L 256 322" fill="none" stroke="url(#saveArrow)" stroke-width="26" stroke-linecap="round"/>
   <path d="M 206 276 L 256 328 L 306 276" fill="none" stroke="url(#saveArrow)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>

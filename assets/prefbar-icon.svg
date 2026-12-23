@@ -21,17 +21,17 @@
   </defs>
   <rect id="iconBg" width="512" height="512" rx="108" fill="url(#pbBg)"/>
   <!-- Gauge arc glow -->
-  <path d="M 118 298 A 144 144 0 1 1 394 298" fill="none" stroke="#f97316" stroke-width="26" stroke-linecap="round" opacity="0.30" filter="url(#pbGlow)"/>
+  <path d="M 118 297.13 A 144 144 0 1 1 394 297.13" fill="none" stroke="#f97316" stroke-width="26" stroke-linecap="round" opacity="0.30" filter="url(#pbGlow)"/>
   <!-- Gauge track -->
-  <path d="M 118 298 A 144 144 0 1 1 394 298" fill="none" stroke="#1e293b" stroke-width="24" stroke-linecap="round"/>
-  <!-- Active telemetry arc -->
-  <path d="M 118 298 A 144 144 0 1 1 384 206" fill="none" stroke="url(#pbArc)" stroke-width="24" stroke-linecap="round"/>
+  <path d="M 118 297.13 A 144 144 0 1 1 394 297.13" fill="none" stroke="#1e293b" stroke-width="24" stroke-linecap="round"/>
+  <!-- Active arc ends on the 45-degree needle axis -->
+  <path d="M 118 297.13 A 144 144 0 0 1 357.82 154.18" fill="none" stroke="url(#pbArc)" stroke-width="24" stroke-linecap="round"/>
   <!-- Needle -->
-  <path d="M 256 266 L 340 182" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
-  <circle cx="256" cy="266" r="24" fill="#0d1424" stroke="#fbbf24" stroke-width="12"/>
+  <path d="M 256 256 L 332 180" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="24" fill="#0d1424" stroke="#fbbf24" stroke-width="12"/>
   <!-- HUD telemetry bar below gauge -->
   <rect x="92" y="344" width="328" height="66" rx="22" fill="#0b1324" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="8"/>
   <rect x="116" y="366" width="84" height="22" rx="9" fill="#34d399"/>
-  <rect x="214" y="366" width="96" height="22" rx="9" fill="#fbbf24"/>
-  <rect x="324" y="366" width="72" height="22" rx="9" fill="url(#pbBar)"/>
+  <rect x="214" y="366" width="84" height="22" rx="9" fill="#fbbf24"/>
+  <rect x="312" y="366" width="84" height="22" rx="9" fill="url(#pbBar)"/>
 </svg>
