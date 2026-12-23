@@ -19,20 +19,22 @@
     </filter>
   </defs>
   <rect id="iconBg" width="512" height="512" rx="108" fill="url(#smbBg)"/>
-  <!-- Shared folder glow -->
-  <path d="M 104 146 C 104 126 120 110 140 110 L 214 110 L 246 144 L 372 144 C 392 144 408 160 408 180 L 408 310 C 408 330 392 346 372 346 L 140 346 C 120 346 104 330 104 310 Z" fill="none" stroke="#6366f1" stroke-width="24" opacity="0.34" filter="url(#smbGlow)"/>
-  <!-- Network LAN bus underneath -->
-  <line x1="256" y1="346" x2="256" y2="404" stroke="url(#smbStroke)" stroke-width="16" stroke-linecap="round"/>
-  <line x1="126" y1="404" x2="386" y2="404" stroke="url(#smbStroke)" stroke-width="16" stroke-linecap="round"/>
-  <rect x="230" y="382" width="52" height="44" rx="12" fill="url(#smbFill)"/>
-  <circle cx="126" cy="404" r="14" fill="#38e8ff"/>
-  <circle cx="386" cy="404" r="14" fill="#38e8ff"/>
-  <!-- Shared folder body -->
-  <path d="M 104 146 C 104 126 120 110 140 110 L 214 110 L 246 144 L 372 144 C 392 144 408 160 408 180 L 408 310 C 408 330 392 346 372 346 L 140 346 C 120 346 104 330 104 310 Z" fill="#0c1530" stroke="url(#smbStroke)" stroke-width="16" stroke-linejoin="round"/>
-  <!-- Inner share emblem (three connected dots) -->
-  <line x1="212" y1="246" x2="294" y2="206" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
-  <line x1="212" y1="246" x2="294" y2="286" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="212" cy="246" r="22" fill="url(#smbFill)"/>
-  <circle cx="298" cy="204" r="20" fill="#38e8ff"/>
-  <circle cx="298" cy="288" r="20" fill="#38e8ff"/>
+  <g transform="translate(0 -8)">
+    <!-- Shared folder glow -->
+    <path d="M 104 146 C 104 126 120 110 140 110 L 214 110 L 246 144 L 372 144 C 392 144 408 160 408 180 L 408 310 C 408 330 392 346 372 346 L 140 346 C 120 346 104 330 104 310 Z" fill="none" stroke="#6366f1" stroke-width="24" opacity="0.34" filter="url(#smbGlow)"/>
+    <!-- Network LAN bus underneath -->
+    <line x1="256" y1="346" x2="256" y2="404" stroke="url(#smbStroke)" stroke-width="16" stroke-linecap="round"/>
+    <line x1="126" y1="404" x2="386" y2="404" stroke="url(#smbStroke)" stroke-width="16" stroke-linecap="round"/>
+    <rect x="230" y="382" width="52" height="44" rx="12" fill="url(#smbFill)"/>
+    <circle cx="126" cy="404" r="14" fill="#38e8ff"/>
+    <circle cx="386" cy="404" r="14" fill="#38e8ff"/>
+    <!-- Shared folder body -->
+    <path d="M 104 146 C 104 126 120 110 140 110 L 214 110 L 246 144 L 372 144 C 392 144 408 160 408 180 L 408 310 C 408 330 392 346 372 346 L 140 346 C 120 346 104 330 104 310 Z" fill="#0c1530" stroke="url(#smbStroke)" stroke-width="16" stroke-linejoin="round"/>
+    <!-- Inner share emblem (three connected dots) -->
+    <line x1="212" y1="246" x2="294" y2="206" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
+    <line x1="212" y1="246" x2="294" y2="286" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="212" cy="246" r="22" fill="url(#smbFill)"/>
+    <circle cx="298" cy="204" r="20" fill="#38e8ff"/>
+    <circle cx="298" cy="288" r="20" fill="#38e8ff"/>
+  </g>
 </svg>

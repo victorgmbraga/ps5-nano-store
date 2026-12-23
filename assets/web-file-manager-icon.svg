@@ -19,19 +19,21 @@
     </filter>
   </defs>
   <rect id="iconBg" width="512" height="512" rx="108" fill="url(#wfmBg)"/>
-  <!-- Outer folder glow -->
-  <path d="M 86 154 C 86 132 104 114 126 114 L 214 114 L 250 152 L 386 152 C 408 152 426 170 426 192 L 426 368 C 426 390 408 408 386 408 L 126 408 C 104 408 86 390 86 368 Z" fill="none" stroke="#0ea5e9" stroke-width="24" opacity="0.32" filter="url(#wfmGlow)"/>
-  <!-- Folder body -->
-  <path d="M 86 154 C 86 132 104 114 126 114 L 214 114 L 250 152 L 386 152 C 408 152 426 170 426 192 L 426 368 C 426 390 408 408 386 408 L 126 408 C 104 408 86 390 86 368 Z" fill="#09152b" stroke="url(#wfmBorder)" stroke-width="16" stroke-linejoin="round"/>
-  <!-- Dual-pane file browser rows inside folder -->
-  <line x1="210" y1="194" x2="210" y2="366" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/>
-  <!-- Left sidebar items -->
-  <rect x="122" y="206" width="58" height="22" rx="8" fill="#38e8ff"/>
-  <rect x="122" y="252" width="58" height="22" rx="8" fill="#38bdf8" opacity="0.55"/>
-  <rect x="122" y="298" width="58" height="22" rx="8" fill="#38bdf8" opacity="0.35"/>
-  <!-- Right file list items -->
-  <rect x="240" y="206" width="146" height="24" rx="9" fill="url(#wfmDoc)"/>
-  <rect x="240" y="254" width="124" height="22" rx="9" fill="url(#wfmDoc)" opacity="0.82"/>
-  <rect x="240" y="300" width="96" height="22" rx="9" fill="#38e8ff" opacity="0.85"/>
-  <rect x="240" y="344" width="136" height="18" rx="8" fill="#38bdf8" opacity="0.45"/>
+  <g transform="translate(0 -5)">
+    <!-- Outer folder glow -->
+    <path d="M 86 154 C 86 132 104 114 126 114 L 214 114 L 250 152 L 386 152 C 408 152 426 170 426 192 L 426 368 C 426 390 408 408 386 408 L 126 408 C 104 408 86 390 86 368 Z" fill="none" stroke="#0ea5e9" stroke-width="24" opacity="0.32" filter="url(#wfmGlow)"/>
+    <!-- Folder body -->
+    <path d="M 86 154 C 86 132 104 114 126 114 L 214 114 L 250 152 L 386 152 C 408 152 426 170 426 192 L 426 368 C 426 390 408 408 386 408 L 126 408 C 104 408 86 390 86 368 Z" fill="#09152b" stroke="url(#wfmBorder)" stroke-width="16" stroke-linejoin="round"/>
+    <!-- Dual-pane file browser rows inside folder -->
+    <line x1="210" y1="194" x2="210" y2="366" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/>
+    <!-- Left sidebar items -->
+    <rect x="122" y="200" width="58" height="22" rx="8" fill="#38e8ff"/>
+    <rect x="122" y="246" width="58" height="22" rx="8" fill="#38bdf8" opacity="0.55"/>
+    <rect x="122" y="292" width="58" height="22" rx="8" fill="#38bdf8" opacity="0.35"/>
+    <!-- Right file list items -->
+    <rect x="240" y="199" width="146" height="24" rx="9" fill="url(#wfmDoc)"/>
+    <rect x="240" y="246" width="124" height="22" rx="9" fill="url(#wfmDoc)" opacity="0.82"/>
+    <rect x="240" y="292" width="96" height="22" rx="9" fill="#38e8ff" opacity="0.85"/>
+    <rect x="240" y="340" width="136" height="18" rx="8" fill="#38bdf8" opacity="0.45"/>
+  </g>
 </svg>

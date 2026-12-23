@@ -22,12 +22,10 @@
   <circle cx="256" cy="256" r="142" fill="none" stroke="#0ea5e9" stroke-width="34" opacity="0.28" filter="url(#dsaGlow)"/>
   <!-- Base ring -->
   <circle cx="256" cy="256" r="142" fill="none" stroke="#132642" stroke-width="36"/>
-  <!-- Segment 1: cyan (~45%) -->
-  <path d="M 256 114 A 142 142 0 0 1 394 288" fill="none" stroke="url(#dsaCyan)" stroke-width="36" stroke-linecap="round"/>
-  <!-- Segment 2: emerald (~25%) -->
-  <path d="M 362 350 A 142 142 0 0 1 168 368" fill="none" stroke="#34d399" stroke-width="36" stroke-linecap="round"/>
-  <!-- Segment 3: violet (~20%) -->
-  <path d="M 134 328 A 142 142 0 0 1 174 140" fill="none" stroke="url(#dsaViolet)" stroke-width="36" stroke-linecap="round"/>
+  <!-- Ring segments share the same center and have 28-degree gaps -->
+  <path d="M 256 114 A 142 142 0 0 1 393.78 290.35" fill="none" stroke="url(#dsaCyan)" stroke-width="36" stroke-linecap="round"/>
+  <path d="M 361.53 351.02 A 142 142 0 0 1 160.98 361.53" fill="none" stroke="#34d399" stroke-width="36" stroke-linecap="round"/>
+  <path d="M 122.56 304.57 A 142 142 0 0 1 189.34 130.62" fill="none" stroke="url(#dsaViolet)" stroke-width="36" stroke-linecap="round"/>
   <!-- Center SSD / storage core -->
   <rect x="200" y="214" width="112" height="84" rx="18" fill="#091529" stroke="#e0f2fe" stroke-width="10"/>
   <circle cx="282" cy="256" r="10" fill="#38e8ff"/>

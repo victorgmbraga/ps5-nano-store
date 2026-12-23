@@ -27,10 +27,10 @@
   <!-- Left D-pad -->
   <path d="M 154 236 L 154 294 M 125 265 L 183 265" stroke="#e9d5ff" stroke-width="18" stroke-linecap="round"/>
   <!-- Right action buttons -->
-  <circle cx="356" cy="238" r="13" fill="#38e8ff"/>
-  <circle cx="356" cy="292" r="13" fill="#f472b6"/>
-  <circle cx="329" cy="265" r="13" fill="#c084fc"/>
-  <circle cx="383" cy="265" r="13" fill="#fde047"/>
+  <circle cx="358" cy="238" r="13" fill="#38e8ff"/>
+  <circle cx="358" cy="292" r="13" fill="#f472b6"/>
+  <circle cx="331" cy="265" r="13" fill="#c084fc"/>
+  <circle cx="385" cy="265" r="13" fill="#fde047"/>
   <!-- Center power-up lightning bolt -->
-  <polygon points="274,108 214,234 256,234 238,324 302,196 260,196" fill="url(#crBolt)" stroke="#a855f7" stroke-width="6" stroke-linejoin="round"/>
+  <polygon points="274,122 212,238 252,238 238,316 300,200 260,200" fill="url(#crBolt)" stroke="#a855f7" stroke-width="6" stroke-linejoin="round"/>
 </svg>
