@@ -4,16 +4,41 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'store/**'
+      - 'frontend/**'
+      - 'src/**'
+      - 'include/**'
+      - 'launcher/**'
+      - 'third_party/**'
+      - 'tools/**'
+      - 'Makefile'
+      - 'Dockerfile.sdk'
+      - 'build_release.sh'
+      - 'profiles/nano-store.json'
+      - 'assets/nano-store-icon.svg'
+      - 'assets/param.json.template'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/build-release.yml'
   workflow_dispatch:
     inputs:
       profile:
-        description: 'Build profile name under profiles/ or "all" (default: all)'
+        description: 'Build target: "all" (Store release + auto catalog sync), "store", or a single profile'
         type: string
         required: false
         default: all
+      rebuild_catalog:
+        description: 'Rebuild all utility profiles in the catalog release ("auto" rebuilds only on engine changes)'
+        type: choice
+        required: false
+        default: auto
+        options:
+          - auto
+          - 'true'
+          - 'false'
 
 concurrency:
-  group: release-${{ github.ref }}-${{ inputs.profile || 'all' }}
+  group: catalog-publish
   cancel-in-progress: false
 
 jobs:
@@ -23,3 +48,4 @@ jobs:
     uses: ./.github/workflows/build-release.yml
     with:
       profile: ${{ inputs.profile || 'all' }}
+      rebuild_catalog: ${{ inputs.rebuild_catalog || 'auto' }}

@@ -1,0 +1,214 @@
+name: Update App Catalog
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'profiles/*.json'
+      - '!profiles/nano-store.json'
+      - 'assets/*.svg'
+      - '!assets/nano-store-icon.svg'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'Catalog profile to build: "changed" (default), "all", or a specific profile ID (e.g. elfldr)'
+        type: string
+        required: false
+        default: changed
+
+concurrency:
+  group: catalog-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      profiles: ${{ steps.plan.outputs.profiles }}
+      removed: ${{ steps.plan.outputs.removed }}
+      needs_publish: ${{ steps.plan.outputs.needs_publish }}
+      reason: ${{ steps.plan.outputs.reason }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Plan incremental catalog update
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          INPUT_PROFILE: ${{ inputs.profile || 'changed' }}
+        run: |
+          set -euo pipefail
+          : > changed_files.txt
+          if [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            git diff --name-only "$BEFORE_SHA" "$AFTER_SHA" > changed_files.txt || true
+          fi
+
+          existing_arg=()
+          if gh release download catalog -p manifest.json -O existing_manifest.json 2>/dev/null; then
+            existing_arg=(--existing-manifest existing_manifest.json)
+          elif gh release download -p manifest.json -O existing_manifest.json 2>/dev/null; then
+            existing_arg=(--existing-manifest existing_manifest.json)
+          fi
+
+          python3 tools/catalog_plan.py \
+            --catalog-diff \
+            --mode "$INPUT_PROFILE" \
+            --changed-files-file changed_files.txt \
+            "${existing_arg[@]}" \
+            --catalog-tag catalog \
+            --github-output "$GITHUB_OUTPUT"
+
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: plan
+    if: needs.plan.outputs.needs_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run offline and native helper tests
+        run: make test test-native
+
+      - name: Set up Docker Buildx
+        if: needs.plan.outputs.profiles != ''
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build or restore PS5 SDK Docker image
+        if: needs.plan.outputs.profiles != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.sdk
+          tags: ps5-nano-store-sdk:latest
+          load: true
+          cache-from: type=gha,scope=ps5-sdk-tls
+          cache-to: type=gha,mode=max,scope=ps5-sdk-tls
+
+      - name: Cache downloaded payloads
+        if: needs.plan.outputs.profiles != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/*/*.elf
+            build/deps/*/*.sha256
+            build/deps/sqlite/sqlite3.c
+            build/deps/sqlite/sqlite3.h
+            !build/deps/*/*-launcher.elf
+            !build/deps/nano-store/store.elf
+          key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh') }}
+
+      - name: Build updated catalog ELFs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROFILES_TO_BUILD: ${{ needs.plan.outputs.profiles }}
+        run: |
+          set -euo pipefail
+          rm -rf catalog-assets
+          mkdir -p catalog-assets
+          : > catalog-assets/built.txt
+
+          for profile in $PROFILES_TO_BUILD; do
+            app_ver="$(PROFILE="$profile" python3 tools/profile_config.py --get app_version)"
+            elf_prefix="$(PROFILE="$profile" python3 tools/profile_config.py --get elf_prefix)"
+            if [[ -z "$app_ver" ]]; then
+              echo "Error: utility profile $profile has no app_version" >&2
+              exit 1
+            fi
+            echo "=== Building catalog profile: $profile (v${app_ver}) ==="
+            PROFILE="$profile" BUILD_VERSION="$app_ver" BUILD_TYPE=stable bash build_release.sh
+            elf="${elf_prefix}_v${app_ver}.elf"
+            mv "$elf" "catalog-assets/$elf"
+            printf '%s\n' "$elf" >> catalog-assets/built.txt
+          done
+
+      - name: Merge manifest, icons, and publish catalog release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          existing_arg=()
+          catalog_exists="false"
+          if gh release view catalog >/dev/null 2>&1; then
+            catalog_exists="true"
+            if gh release download catalog -p manifest.json -O existing_manifest.json 2>/dev/null; then
+              existing_arg=(--existing-manifest existing_manifest.json)
+            fi
+          elif gh release download -p manifest.json -O existing_manifest.json 2>/dev/null; then
+            existing_arg=(--existing-manifest existing_manifest.json)
+          fi
+
+          python3 tools/gen_release_manifest.py \
+            --assets-dir catalog-assets \
+            --version catalog \
+            --tag catalog \
+            --repo "$REPO" \
+            --catalog-tag catalog \
+            "${existing_arg[@]}" \
+            --output catalog-assets/manifest.json \
+            --icons-output catalog-assets/icons.json \
+            --obsolete-out catalog-assets/obsolete.txt
+
+          python3 tools/catalog_plan.py \
+            --catalog-notes catalog-assets/manifest.json \
+            --repo "$REPO" \
+            --catalog-tag catalog \
+            --sha "$SHA" \
+            --output catalog_body.md
+
+          upload_files=(
+            catalog-assets/manifest.json
+            catalog-assets/icons.json
+          )
+          while IFS= read -r elf; do
+            [[ -n "$elf" ]] || continue
+            upload_files+=("catalog-assets/$elf")
+          done < catalog-assets/built.txt
+
+          if [[ "$catalog_exists" == "false" ]]; then
+            gh release create catalog \
+              --target "$SHA" \
+              --title "PS5 Nano Store App Catalog" \
+              --notes-file catalog_body.md \
+              --latest=false \
+              "${upload_files[@]}"
+          else
+            gh release upload catalog --clobber "${upload_files[@]}"
+            gh release edit catalog \
+              --title "PS5 Nano Store App Catalog" \
+              --notes-file catalog_body.md \
+              --latest=false
+          fi
+
+          if [[ -s catalog-assets/obsolete.txt ]]; then
+            while IFS= read -r old_elf; do
+              [[ -n "$old_elf" ]] || continue
+              echo "Deleting superseded catalog asset: $old_elf"
+              gh release delete-asset catalog "$old_elf" --yes || true
+            done < catalog-assets/obsolete.txt
+          fi

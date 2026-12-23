@@ -471,6 +471,102 @@ static void test_dns_fallback(void) {
     assert(manager_dns_parse_a_response(resp, sizeof(resp) - 2, 0x1234, &ip) != 0);
 }
 
+static void test_decoupled_catalog_and_sha256(const char *tmpdir) {
+    const char *cat_json =
+        "{"
+        "\"schema\":1,"
+        "\"version\":\"catalog\","
+        "\"tag\":\"catalog\","
+        "\"repo\":\"victorgmbraga/ps5-nano-store\","
+        "\"generated_at\":\"2026-12-23T12:00:00Z\","
+        "\"profiles\":["
+          "{"
+            "\"id\":\"nano-store\","
+            "\"variant_of\":\"\","
+            "\"app_name\":\"Nano Store\","
+            "\"title_id\":\"WKMG00001\","
+            "\"port\":18191,"
+            "\"thread_name\":\"wkmn.elf\","
+            "\"placement\":\"media\","
+            "\"hide_after_launch\":false,"
+            "\"summary\":\"Online app store, installer & updater (v3)\","
+            "\"version\":\"3\","
+            "\"tag\":\"v3\","
+            "\"repo\":\"victorgmbraga/ps5-nano-store\","
+            "\"elf\":\"nano-store-shortcut_v3.elf\","
+            "\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\","
+            "\"size\":2650000,"
+            "\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v3/nano-store-shortcut_v3.elf\""
+          "},"
+          "{"
+            "\"id\":\"ftpsrv\","
+            "\"variant_of\":\"\","
+            "\"app_name\":\"FTP Server\","
+            "\"title_id\":\"WKFT00001\","
+            "\"port\":18186,"
+            "\"thread_name\":\"wkft.elf\","
+            "\"placement\":\"media\","
+            "\"hide_after_launch\":false,"
+            "\"summary\":\"ftpsrv v0.23\","
+            "\"version\":\"0.23\","
+            "\"tag\":\"v0.23\","
+            "\"repo\":\"victorgmbraga/ps5-nano-store\","
+            "\"elf\":\"nano-store-ftpsrv_v0.23.elf\","
+            "\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\","
+            "\"size\":590000,"
+            "\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/catalog/nano-store-ftpsrv_v0.23.elf\""
+          "}"
+        "]"
+        "}";
+
+    ManagerManifest cm;
+    char err[160] = "";
+    assert(manager_manifest_parse(cat_json, strlen(cat_json), MANAGER_ALLOWED_URL_PREFIX,
+                                  &cm, err, sizeof(err)) == 0);
+    assert(strcmp(cm.version, "catalog") == 0);
+    assert(cm.profile_count == 2);
+    assert(strcmp(cm.profiles[0].version, "3") == 0);
+    assert(strcmp(cm.profiles[0].tag, "v3") == 0);
+    assert(strcmp(cm.profiles[1].version, "0.23") == 0);
+    assert(strcmp(cm.profiles[1].tag, "v0.23") == 0);
+
+    char apps_root[256];
+    char dir[320];
+    char file[384];
+    snprintf(apps_root, sizeof(apps_root), "%s/cat_apps", tmpdir);
+    assert(mkdir(apps_root, 0755) == 0);
+    snprintf(dir, sizeof(dir), "%s/WKFT00001", apps_root);
+    assert(mkdir(dir, 0755) == 0);
+    snprintf(dir, sizeof(dir), "%s/WKFT00001/sce_sys", apps_root);
+    assert(mkdir(dir, 0755) == 0);
+    snprintf(file, sizeof(file), "%s/param.json", dir);
+    write_file_str(file, "{\"titleId\":\"WKFT00001\",\"titleName\":\"FTP Server\"}");
+
+    /* Write per-app version + sha256 via manager_write_meta */
+    assert(manager_write_meta(apps_root, &cm.profiles[1], cm.profiles[1].version) == 0);
+
+    InstalledApp inst;
+    assert(manager_scan_installed(apps_root, "WKFT00001", &inst) == 0);
+    assert(inst.installed == 1 && inst.legacy == 0);
+    assert(strcmp(inst.version, "0.23") == 0);
+    assert(strcmp(inst.sha256, "2222222222222222222222222222222222222222222222222222222222222222") == 0);
+    assert(manager_profile_needs_update(&cm, &cm.profiles[1], &inst) == 0);
+
+    /* Engine rebuild keeping the same upstream app version (0.23) but changing ELF sha256
+     * must be detected as an available update. */
+    snprintf(cm.profiles[1].sha256, sizeof(cm.profiles[1].sha256),
+             "3333333333333333333333333333333333333333333333333333333333333333");
+    assert(manager_profile_needs_update(&cm, &cm.profiles[1], &inst) == 1);
+
+    /* Direct standalone install (no sha256 recorded in nano_meta.txt) with matching version
+     * and repo must NOT falsely report an update. */
+    snprintf(file, sizeof(file), "%s/nano_meta.txt", dir);
+    write_file_str(file, "profile=ftpsrv\nversion=0.23\ntitle_id=WKFT00001\napp_name=FTP Server\nrepo=victorgmbraga/ps5-nano-store\n");
+    assert(manager_scan_installed(apps_root, "WKFT00001", &inst) == 0);
+    assert(inst.sha256[0] == '\0');
+    assert(manager_profile_needs_update(&cm, &cm.profiles[1], &inst) == 0);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     ManagerManifest m;
@@ -479,6 +575,7 @@ int main(int argc, char **argv) {
     test_request_parsers();
     test_installed_scan_and_planning(argv[1], &m);
     test_dns_fallback();
+    test_decoupled_catalog_and_sha256(argv[1]);
     printf("store host unit tests passed.\n");
     return 0;
 }

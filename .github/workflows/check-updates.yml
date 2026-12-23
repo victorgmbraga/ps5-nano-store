@@ -52,6 +52,7 @@ jobs:
             cat updates.md
             echo ""
             echo "Run \`python3 tools/check_updates.py\` locally to see full SHA-256 hashes before updating pins."
+            echo "Updating a utility profile under \`profiles/*.json\` will automatically rebuild only that app in the rolling \`catalog\` release without creating a new Nano Store release."
           } > issue_body.md
 
           existing="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"

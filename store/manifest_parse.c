@@ -299,6 +299,12 @@ static int parse_profile_obj(JsonCursor *c,
             if (rc == 0) p->size = (size_t)v;
         } else if (strcmp(key, "url") == 0) {
             rc = parse_string(c, p->url, sizeof(p->url));
+        } else if (strcmp(key, "version") == 0) {
+            rc = parse_string(c, p->version, sizeof(p->version));
+        } else if (strcmp(key, "tag") == 0) {
+            rc = parse_string(c, p->tag, sizeof(p->tag));
+        } else if (strcmp(key, "repo") == 0) {
+            rc = parse_string(c, p->repo, sizeof(p->repo));
         } else {
             rc = skip_value(c, 0);
         }

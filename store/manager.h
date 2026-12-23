@@ -15,6 +15,16 @@
 #define MANAGER_REPO "victorgmbraga/ps5-nano-store"
 #endif
 
+#ifndef MANAGER_CATALOG_MANIFEST_URL
+#define MANAGER_CATALOG_MANIFEST_URL \
+    "https://github.com/" MANAGER_REPO "/releases/download/catalog/manifest.json"
+#endif
+
+#ifndef MANAGER_CATALOG_ICONS_URL
+#define MANAGER_CATALOG_ICONS_URL \
+    "https://github.com/" MANAGER_REPO "/releases/download/catalog/icons.json"
+#endif
+
 #ifndef MANAGER_MANIFEST_URL
 #define MANAGER_MANIFEST_URL \
     "https://github.com/" MANAGER_REPO "/releases/latest/download/manifest.json"
@@ -42,6 +52,7 @@
 #define MANAGER_MAX_PROFILES 32
 #define MANAGER_MAX_ELF_SIZE (32u * 1024u * 1024u)
 #define MANAGER_MAX_MANIFEST_SIZE (512u * 1024u)
+#define MANAGER_MAX_ICONS_SIZE (256u * 1024u)
 #define MANAGER_TMP_DIR "/data/ps5_nano_store/tmp"
 #define MANAGER_APPS_ROOT "/user/app"
 
@@ -85,6 +96,7 @@ typedef struct {
     char title_id[16];
     char app_name[64];
     char repo[96];
+    char sha256[65];
 } InstalledApp;
 
 typedef struct {

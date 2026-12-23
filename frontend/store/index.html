@@ -720,7 +720,8 @@
       dismissedJobSummary: '',
       flash: null,
       busyRequest: false,
-      pollTimer: null
+      pollTimer: null,
+      iconsLoadedForStamp: ''
     };
 
     var isDemo = false;
@@ -755,6 +756,37 @@
       if (n <= 0) return '';
       if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
       return Math.max(1, Math.round(n / 1024)) + ' KB';
+    }
+
+    function formatVer(v) {
+      var s = String(v || '').trim();
+      if (!s) return '';
+      return (s.charAt(0) === 'v' || s.charAt(0) === 'V') ? s : ('v' + s);
+    }
+
+    function fetchDynamicIcons(stamp) {
+      if (isDemo || !stamp || state.iconsLoadedForStamp === stamp) return;
+      state.iconsLoadedForStamp = stamp;
+      fetch('/api/icons', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data || !data.icons || typeof data.icons !== 'object') return;
+          var changed = false;
+          var keys = Object.keys(data.icons);
+          for (var i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            var svg = data.icons[k];
+            if (typeof svg === 'string' && svg.indexOf('<svg') !== -1 && ICONS[k] !== svg) {
+              ICONS[k] = svg;
+              delete ICON_URI_CACHE[k];
+              changed = true;
+            }
+          }
+          if (changed) {
+            renderAll();
+          }
+        })
+        .catch(function () {});
     }
 
     function displayName(p) {
@@ -828,10 +860,22 @@
 
       var pills = [];
       if (s.jb_tag) {
-        pills.push('<span class="meta-pill">Nano JB ' + escapeHtml(s.jb_tag) + '</span>');
+        pills.push('<span class="meta-pill">Nano JB ' + escapeHtml(formatVer(s.jb_tag)) + '</span>');
       }
-      if (s.release_tag) {
-        pills.push('<span class="meta-pill">Nano Store ' + escapeHtml(s.release_tag) + '</span>');
+      if (s.manifest_state === 'ready' && s.profiles && s.profiles.length > 0) {
+        var storeProf = null;
+        for (var pi = 0; pi < s.profiles.length; pi++) {
+          if (s.profiles[pi].id === 'nano-store') {
+            storeProf = s.profiles[pi];
+            break;
+          }
+        }
+        var catalogLabel = (storeProf && storeProf.release_version)
+          ? ('Catalog &middot; Store ' + escapeHtml(formatVer(storeProf.release_version)))
+          : (s.release_tag && s.release_tag !== 'catalog'
+              ? ('Nano Store ' + escapeHtml(formatVer(s.release_tag)))
+              : 'Catalog Ready');
+        pills.push('<span class="meta-pill">' + catalogLabel + '</span>');
       } else if (!s.jb_tag && s.manifest_state === 'loading') {
         pills.push('<span class="meta-pill">Loading catalog...</span>');
       } else if (!s.jb_tag && s.manifest_state === 'error') {
@@ -969,18 +1013,26 @@
 
     function statusBadgeHtml(p, fallbackVersion) {
       var targetVer = p.release_version || fallbackVersion || '';
+      var targetFmt = formatVer(targetVer);
+      var instFmt = formatVer(p.installed_version || targetVer);
       if (p.installed) {
         if (p.legacy) {
-          return '<span class="status-badge legacy">Legacy &rarr; v' + escapeHtml(targetVer) + '</span>';
+          return '<span class="status-badge legacy">Legacy &rarr; ' + escapeHtml(targetFmt) + '</span>';
         }
         if (p.update_available) {
-          return '<span class="status-badge update">v' + escapeHtml(p.installed_version) +
-                 ' &rarr; v' + escapeHtml(targetVer) + '</span>';
+          if (instFmt && targetFmt && instFmt === targetFmt) {
+            return '<span class="status-badge update">Update available &middot; ' +
+                   escapeHtml(targetFmt) + '</span>';
+          }
+          return '<span class="status-badge update">' + escapeHtml(instFmt) +
+                 ' &rarr; ' + escapeHtml(targetFmt) + '</span>';
         }
-        return '<span class="status-badge installed">Installed &middot; v' +
-               escapeHtml(p.installed_version || targetVer) + '</span>';
+        return '<span class="status-badge installed">Installed &middot; ' +
+               escapeHtml(instFmt) + '</span>';
       }
-      return '<span class="status-badge available">Not installed</span>';
+      return '<span class="status-badge available">' +
+             (targetFmt ? ('Available &middot; ' + escapeHtml(targetFmt)) : 'Not installed') +
+             '</span>';
     }
 
     function uninstallButtonHtml(tid) {
@@ -1153,7 +1205,7 @@
         var iconKey = item.profile_id || 'icon';
         var verBadge = item.legacy
           ? '<span class="status-badge legacy">Legacy</span>'
-          : '<span class="status-badge installed">v' + escapeHtml(item.version) + '</span>';
+          : '<span class="status-badge installed">' + escapeHtml(formatVer(item.version)) + '</span>';
         cards.push(
           '<div class="card disabled">' +
             '<div class="card-top">' +
@@ -1246,6 +1298,9 @@
         .then(function (r) { return r.json(); })
         .then(function (data) {
           state.status = data;
+          if (data && data.manifest_state === 'ready') {
+            fetchDynamicIcons(data.generated_at || data.release_tag || 'ready');
+          }
           renderAll();
           schedulePoll();
         })
@@ -1258,6 +1313,7 @@
       if (isBusy()) return;
       state.flash = null;
       state.confirmUninstallTid = null;
+      state.iconsLoadedForStamp = '';
       state.busyRequest = true;
       renderAll();
       apiPost('/api/refresh', {}).then(function () {
@@ -1353,22 +1409,22 @@
 
     function buildDemoStatus() {
       return {
-        manager_version: '2',
+        manager_version: '3',
         manifest_state: 'ready',
         manifest_error: '',
-        release_version: '2',
-        release_tag: 'v2',
+        release_version: 'catalog',
+        release_tag: 'catalog',
         jb_version: '8',
         jb_tag: 'v8',
         generated_at: '2026-12-23T00:00:00Z',
         installed_count: 4,
         updates_count: 2,
         profiles: [
-          { id: 'nano-jb', variant_of: '', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1, installs Nano Store)', release_version: '8', release_tag: 'v8', repo: 'victorgmbraga/ps5-nano-jb', size: 4250000, installed: true, title_installed: true, legacy: false, installed_version: '7', update_available: true },
-          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v2)', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 1865000, installed: true, title_installed: true, legacy: false, installed_version: '2', update_available: false },
-          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4-PRE3.1', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 4519000, installed: true, title_installed: true, legacy: false, installed_version: '2', update_available: false },
-          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
-          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '2', release_tag: 'v2', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: false, installed_version: '2', update_available: false }
+          { id: 'nano-jb', variant_of: '', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1, installs Nano Store)', release_version: '8', release_tag: 'v8', repo: 'victorgmbraga/ps5-nano-jb', size: 5125000, installed: true, title_installed: true, legacy: false, installed_version: '7', update_available: true },
+          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v3)', release_version: '3', release_tag: 'v3', repo: 'victorgmbraga/ps5-nano-store', size: 1865000, installed: true, title_installed: true, legacy: false, installed_version: '3', update_available: false },
+          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4-PRE3.1', release_version: '1.4-PRE3.1', release_tag: 'v1.4-PRE3.1', repo: 'victorgmbraga/ps5-nano-store', size: 4519000, installed: true, title_installed: true, legacy: false, installed_version: '1.4-PRE3.1', update_available: false },
+          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '3.5.14', release_tag: 'v3.5.14', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
+          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '0.28', release_tag: 'v0.28', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: false, installed_version: '0.28', update_available: false }
         ],
         local_installed: [],
         job: { running: false, action: '', stage: '', total: 0, completed: 0, failed: 0, current_index: 0, current_id: '', current_name: '', bytes_done: 0, bytes_total: 0, summary: '', results: [] }

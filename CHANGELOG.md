@@ -1,5 +1,12 @@
 # Changelog
 
+## v3
+
+* **Decoupled per-app catalog (`catalog` release):** Utility shortcuts (`elfldr`, `ftpsrv`, `websrv`, `ps5-smbd`, `web-file-manager`, `ps5save`, `pswloader`, `ps5-linux`) now track their own upstream versions independently in the rolling `catalog` GitHub release (`nano-store-<id>_v<app_ver>.elf`, `manifest.json`, and `icons.json`). Adding or updating a utility app only rebuilds that app via `.github/workflows/catalog.yml` without cutting a new **Nano Store** release.
+* **Dynamic catalog icons (`icons.json` / `GET /api/icons`):** **Nano Store** fetches `catalog/icons.json` alongside `catalog/manifest.json` and merges SVG icons dynamically in the browser UI (`<img src="data:image/svg+xml;...">`), allowing brand-new apps to be added to the catalog with custom artwork without updating the Store binary.
+* **Engine-rebuild detection (`sha256` in `nano_meta.txt`):** `store/installed_scan.c` now persists each installed ELF's SHA-256 in `nano_meta.txt` and compares it against the catalog manifest so shared installer/launcher engine rebuilds are still offered as updates even when an app's upstream version string is unchanged.
+* **Selective Store & engine releases:** `.github/workflows/release.yml` and `.github/workflows/build-release.yml` now only trigger on Store/engine changes, rebuilding only `nano-store_v<N>.elf` + `nano-store-shortcut_v<N>.elf` on Store-only updates and rebuilding catalog ELFs automatically when shared engine code changes (while keeping `manifest.json` attached to `v<N>` so `v1`/`v2` clients upgrade smoothly to `v3`).
+
 ## v2
 
 * Updated **Nano Store** UI (`frontend/store/index.html`) and icon mapping (`tools/gen_store_assets.py`) for the unified **Nano JB** profile (`nano-jb`, `kstuff-ng + ShadowMountPlus + nanoDNS`) published by `victorgmbraga/ps5-nano-jb`, rendering a clean single-card Games-tab section while retaining multi-variant support if ever needed.

@@ -576,6 +576,7 @@ def load_profile(profile_spec=None, env=None):
         "variant_of": variant_of,
         "source_path": source_path,
         "app_name": app_name,
+        "app_version": _derive_app_version(raw, payloads),
         "title_id": title_id,
         "port": port,
         "thread_name": thread_name,
@@ -594,6 +595,19 @@ def load_profile(profile_spec=None, env=None):
         "payload": payloads[0],
         "payloads": payloads,
     }
+
+
+def _derive_app_version(raw, payloads):
+    """Return a clean per-app version string (without leading 'v') derived from
+    an explicit profile 'app_version' or the primary GitHub payload's tag."""
+    explicit = str(raw.get("app_version") or "").strip()
+    candidate = explicit or (str(payloads[0].get("tag") or "").strip() if payloads else "")
+    if not candidate:
+        return ""
+    if len(candidate) > 1 and candidate[0] in ("v", "V") and candidate[1].isdigit():
+        candidate = candidate[1:]
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", candidate).strip(".-")
+    return cleaned[:40]
 
 
 def c_string(value):
@@ -658,6 +672,7 @@ def flat_fields(profile):
         "variant_of": profile["variant_of"],
         "source_path": profile["source_path"],
         "app_name": profile["app_name"],
+        "app_version": profile.get("app_version") or "",
         "title_id": profile["title_id"],
         "port": str(profile["port"]),
         "thread_name": profile["thread_name"],

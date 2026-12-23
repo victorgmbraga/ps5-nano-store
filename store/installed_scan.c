@@ -83,6 +83,8 @@ int manager_scan_installed(const char *apps_root,
                     snprintf(out->app_name, sizeof(out->app_name), "%s", v);
                 } else if (strcmp(k, "repo") == 0) {
                     snprintf(out->repo, sizeof(out->repo), "%s", v);
+                } else if (strcmp(k, "sha256") == 0) {
+                    snprintf(out->sha256, sizeof(out->sha256), "%s", v);
                 }
             }
             line = next;
@@ -136,6 +138,9 @@ int manager_write_meta(const char *apps_root,
     if (rc >= 0 && p->repo[0] != '\0') {
         rc = fprintf(f, "repo=%s\n", p->repo);
     }
+    if (rc >= 0 && p->sha256[0] != '\0') {
+        rc = fprintf(f, "sha256=%s\n", p->sha256);
+    }
     if (rc >= 0 && suppress_ids[0] != '\0') {
         rc = fprintf(f, "suppress_app_ids=%s\n", suppress_ids);
     }
@@ -177,6 +182,12 @@ int manager_profile_needs_update(const ManagerManifest *m,
         return 1;
     }
     if (inst->profile_id[0] != '\0' && strcmp(inst->profile_id, p->id) != 0) {
+        return 1;
+    }
+    /* Detect installer-engine rebuilds of the same upstream app version via
+     * recorded ELF SHA-256 (only when recorded by Nano Store). */
+    if (inst->sha256[0] != '\0' && p->sha256[0] != '\0' &&
+        strcmp(inst->sha256, p->sha256) != 0) {
         return 1;
     }
     return 0;

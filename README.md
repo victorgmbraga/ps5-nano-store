@@ -29,7 +29,7 @@ WebKit exploits are usually loaded by pointing your PS5's DNS at a third-party s
 > **Looking for the `kstuff-ng` + `ShadowMountPlus` + `nanoDNS` jailbreak shortcut (`WKKS00001`, Games tab)?**
 > It lives in its dedicated companion repository: **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)** (direct PS5 User's Guide DNS installation at `147.224.218.57`, **Nano JB** homescreen label, automatic `127.0.0.1` DNS setup for `nanoDNS`, and automatic **Nano Store** installation!). **Nano Store** pulls the latest **Nano JB** release automatically from `victorgmbraga/ps5-nano-jb` so everything stays up to date in one place.
 
-Pre-built **Nano Store** binaries (`nano-store_vN.elf`, `nano-store-shortcut_vN.elf`) and individual Media-tab utility installer ELFs (`nano-store-<profile>_vN.elf`) are published on the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page:
+Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store-shortcut_vN.elf`) and the rolling per-app utility catalog ([`catalog`](https://github.com/victorgmbraga/ps5-nano-store/releases/tag/catalog) with `nano-store-<profile>_v<app-ver>.elf`, `manifest.json`, and dynamic `icons.json`) are published on the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page:
 
 <table>
   <tr>
@@ -122,18 +122,18 @@ Pre-built **Nano Store** binaries (`nano-store_vN.elf`, `nano-store-shortcut_vN.
 <details>
 <summary><i>Full profile &amp; release ELF reference (`ps5-nano-store`)</i></summary>
 
-| Profile (`PROFILE=`) | Release ELF | Homescreen App | Placement | Title ID / AppCache Port |
-|---|---|---|---|---|
-| `store` *(standalone ELF)* | `nano-store_vN.elf` | — *(runs immediately)* | — | — *(UI `:18199`)* |
-| `nano-store` *(default)* | `nano-store-shortcut_vN.elf` | **Nano Store** | Media tab | `WKMG00001` / `18191` |
-| `pswloader` | `nano-store-pswloader_vN.elf` | **PSWloader** | Media tab | `WKPW00001` / `18183` |
-| `ps5-linux` | `nano-store-ps5-linux_vN.elf` | **PS5 Linux** | Media tab | `WKLN00001` / `18184` |
-| `elfldr` | `nano-store-elfldr_vN.elf` | **ELF Loader** | Media tab | `WKEL00001` / `18185` |
-| `ftpsrv` | `nano-store-ftpsrv_vN.elf` | **FTP Server** | Media tab | `WKFT00001` / `18186` |
-| `websrv` | `nano-store-websrv_vN.elf` | **Web Server** | Media tab | `WKWS00001` / `18187` |
-| `ps5-smbd` | `nano-store-ps5-smbd_vN.elf` | **SMB Server** | Media tab | `WKSM00001` / `18188` |
-| `web-file-manager` | `nano-store-web-file-manager_vN.elf` | **File Manager** | Media tab | `WKFM00001` / `18189` |
-| `ps5save` | `nano-store-ps5save_vN.elf` | **PS5Save** | Media tab | `WKSV00001` / `18190` |
+| Profile (`PROFILE=`) | Release / Tag | Release ELF | Homescreen App | Placement | Title ID / AppCache Port |
+|---|---|---|---|---|---|
+| `store` *(standalone ELF)* | `vN` *(latest)* | `nano-store_vN.elf` | — *(runs immediately)* | — | — *(UI `:18199`)* |
+| `nano-store` *(default)* | `vN` *(latest)* | `nano-store-shortcut_vN.elf` | **Nano Store** | Media tab | `WKMG00001` / `18191` |
+| `pswloader` | `catalog` | `nano-store-pswloader_v<ver>.elf` | **PSWloader** | Media tab | `WKPW00001` / `18183` |
+| `ps5-linux` | `catalog` | `nano-store-ps5-linux_v<ver>.elf` | **PS5 Linux** | Media tab | `WKLN00001` / `18184` |
+| `elfldr` | `catalog` | `nano-store-elfldr_v<ver>.elf` | **ELF Loader** | Media tab | `WKEL00001` / `18185` |
+| `ftpsrv` | `catalog` | `nano-store-ftpsrv_v<ver>.elf` | **FTP Server** | Media tab | `WKFT00001` / `18186` |
+| `websrv` | `catalog` | `nano-store-websrv_v<ver>.elf` | **Web Server** | Media tab | `WKWS00001` / `18187` |
+| `ps5-smbd` | `catalog` | `nano-store-ps5-smbd_v<ver>.elf` | **SMB Server** | Media tab | `WKSM00001` / `18188` |
+| `web-file-manager` | `catalog` | `nano-store-web-file-manager_v<ver>.elf` | **File Manager** | Media tab | `WKFM00001` / `18189` |
+| `ps5save` | `catalog` | `nano-store-ps5save_v<ver>.elf` | **PS5Save** | Media tab | `WKSV00001` / `18190` |
 
 </details>
 
@@ -159,7 +159,7 @@ Send a single ELF to your PS5 to install, update, or uninstall any shortcut dire
 
 ### Option B: Individual Profile Installer *(Offline)*
 
-1. Download the desired `nano-store-<profile>_vN.elf` (for example `nano-store-elfldr_vN.elf`) from the [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) page — or `nano-jb_vN.elf` from [ps5-nano-jb Releases](https://github.com/victorgmbraga/ps5-nano-jb/releases).
+1. Download the desired `nano-store-<profile>_v<ver>.elf` (for example `nano-store-elfldr_v0.28.elf`) from the rolling [`catalog`](https://github.com/victorgmbraga/ps5-nano-store/releases/tag/catalog) release — or `nano-jb_vN.elf` from [ps5-nano-jb Releases](https://github.com/victorgmbraga/ps5-nano-jb/releases).
 2. Send it to your PS5 using your existing payload loader (for example `elfldr`).
 3. The installer silently opens the browser to cache the homescreen page, registers the shortcut app, closes the browser, and exits.
 4. **Reboot once**, then launch the shortcut from the PS5 homescreen.
@@ -195,9 +195,12 @@ The installer has a silent one-shot cache self-heal (`?retry=1` loop guard). If 
 </details>
 
 <details>
-<summary><i>How are bundled payload versions managed?</i></summary>
+<summary><i>How are bundled payload versions &amp; the rolling catalog managed?</i></summary>
 
-Each profile in `profiles/*.json` pins an exact upstream release tag and SHA-256 digest, verified at build time before embedding into the one-shot launcher. Updating a bundled payload requires updating its profile and rebuilding the installer ELF (checked weekly in CI via `tools/check_updates.py`).
+Each utility profile in `profiles/*.json` pins an exact upstream release tag and SHA-256 digest (checked weekly in CI via `tools/check_updates.py`). Utility shortcuts are **decoupled** from **Nano Store** releases:
+
+- Editing or adding a utility profile under `profiles/*.json` (or its SVG icon under `assets/*.svg`) triggers `.github/workflows/catalog.yml`, which rebuilds **only** the affected app(s) with their own upstream version (e.g. `nano-store-elfldr_v0.28.elf`), merges `manifest.json` + dynamic `icons.json` into the fixed [`catalog`](https://github.com/victorgmbraga/ps5-nano-store/releases/tag/catalog) release, and cleans up superseded ELFs — **without** cutting a new `vN` Store release.
+- New Store releases (`v3`, `v4`, …) are cut only when Store code/UI (`store/`, `frontend/store/`) or the shared installer/launcher engine changes. Engine changes automatically rebuild catalog ELFs while preserving per-app versions; **Nano Store** detects engine rebuilds via the ELF SHA-256 recorded in `nano_meta.txt`.
 </details>
 
 ## For Developers

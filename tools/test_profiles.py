@@ -64,6 +64,7 @@ def main():
     require(psw["elf_prefix"] == "nano-store-pswloader", f"unexpected elf_prefix: {psw['elf_prefix']}")
     require(psw["payload"]["repo"] == "mr-Native/PSWloader", "unexpected pswloader repo")
     require(psw["payload"]["asset"] == "PSWloader.elf", "unexpected pswloader asset")
+    require(psw["app_version"] == "1.4-PRE3.1", f"unexpected pswloader app_version: {psw['app_version']}")
 
     linux = profile_config.load_profile("ps5-linux", env={})
     require(linux["display_location"] is None, "ps5-linux should use default display_location")
@@ -76,6 +77,7 @@ def main():
     require(linux["elf_prefix"] == "nano-store-ps5-linux", f"unexpected elf_prefix: {linux['elf_prefix']}")
     require(linux["payload"]["repo"] == "VivaLaVent/ps5-bazzite-deck", "unexpected ps5-linux repo")
     require(linux["payload"]["asset"] == "bazzite-bootc-loader-v3.5.14.elf", "unexpected ps5-linux asset")
+    require(linux["app_version"] == "3.5.14", f"unexpected ps5-linux app_version: {linux['app_version']}")
 
     elfldr = profile_config.load_profile("elfldr", env={})
     require(elfldr["display_location"] is None, "elfldr should use default display_location")
@@ -89,6 +91,7 @@ def main():
     require(elfldr["payload"]["repo"] == "ps5-payload-dev/elfldr", "unexpected elfldr repo")
     require(elfldr["payload"]["asset"] == "elfldr-ps5.elf", "unexpected elfldr asset")
     require(elfldr["payload"]["deduplicate"] is False, "elfldr should allow socksrv self-replacement")
+    require(elfldr["app_version"] == "0.28", f"unexpected elfldr app_version: {elfldr['app_version']}")
 
     ftpsrv = profile_config.load_profile("ftpsrv", env={})
     require(ftpsrv["app_name"] == "FTP Server", f"unexpected app_name: {ftpsrv['app_name']}")
@@ -96,6 +99,7 @@ def main():
     require(ftpsrv["elf_prefix"] == "nano-store-ftpsrv", f"unexpected elf_prefix: {ftpsrv['elf_prefix']}")
     require(ftpsrv["payload"]["repo"] == "ps5-payload-dev/ftpsrv", "unexpected ftpsrv repo")
     require(ftpsrv["payload"]["asset"] == "ftpsrv-ps5.elf", "unexpected ftpsrv asset")
+    require(ftpsrv["app_version"] == "0.23", f"unexpected ftpsrv app_version: {ftpsrv['app_version']}")
 
     websrv = profile_config.load_profile("websrv", env={})
     require(websrv["app_name"] == "Web Server", f"unexpected app_name: {websrv['app_name']}")
@@ -103,6 +107,7 @@ def main():
     require(websrv["elf_prefix"] == "nano-store-websrv", f"unexpected elf_prefix: {websrv['elf_prefix']}")
     require(websrv["payload"]["repo"] == "ps5-payload-dev/websrv", "unexpected websrv repo")
     require(websrv["payload"]["asset"] == "websrv-ps5.elf", "unexpected websrv asset")
+    require(websrv["app_version"] == "0.35", f"unexpected websrv app_version: {websrv['app_version']}")
     require(websrv["web_ui"] and websrv["web_ui"]["port"] == 8080 and websrv["web_ui"]["auto_open"] is True,
             "websrv must configure web_ui on :8080 with auto_open")
     require(websrv["suppress_app_ids"] == ["FAKE00000"], "websrv must suppress duplicate FAKE00000 shortcut")
@@ -113,6 +118,7 @@ def main():
     require(smbd["elf_prefix"] == "nano-store-ps5-smbd", f"unexpected elf_prefix: {smbd['elf_prefix']}")
     require(smbd["payload"]["repo"] == "Marice/ps5-smbd", "unexpected ps5-smbd repo")
     require(smbd["payload"]["asset"] == "ps5-smbd.elf", "unexpected ps5-smbd asset")
+    require(smbd["app_version"] == "0.3.0", f"unexpected ps5-smbd app_version: {smbd['app_version']}")
 
     wfm = profile_config.load_profile("web-file-manager", env={})
     require(wfm["app_name"] == "File Manager", f"unexpected app_name: {wfm['app_name']}")
@@ -120,6 +126,7 @@ def main():
     require(wfm["elf_prefix"] == "nano-store-web-file-manager", f"unexpected elf_prefix: {wfm['elf_prefix']}")
     require(wfm["payload"]["repo"] == "owendswang/ps5-web-file-manager", "unexpected web-file-manager repo")
     require(wfm["payload"]["asset"] == "web-file-mgr-v1.18.elf", "unexpected web-file-manager asset")
+    require(wfm["app_version"] == "1.18", f"unexpected web-file-manager app_version: {wfm['app_version']}")
     require(
         wfm["web_ui"]
         and wfm["web_ui"]["port"] == 8888
@@ -135,9 +142,11 @@ def main():
     require(ps5save["elf_prefix"] == "nano-store-ps5save", f"unexpected elf_prefix: {ps5save['elf_prefix']}")
     require(ps5save["payload"]["repo"] == "heni0xyz/PS5Save", "unexpected ps5save repo")
     require(ps5save["payload"]["asset"] == "backup.elf", "unexpected ps5save asset")
+    require(ps5save["app_version"] == "4", f"unexpected ps5save app_version: {ps5save['app_version']}")
 
     ns = profile_config.load_profile("nano-store", env={})
     require(ns["app_name"] == "Nano Store", f"unexpected app_name: {ns['app_name']}")
+    require(ns["app_version"] == "", f"nano-store should use Store release version, got {ns['app_version']!r}")
     require(ns["title_id"] == "WKMG00001" and ns["port"] == 18191, "unexpected nano-store identity")
     require(ns["thread_name"] == "wkmn.elf", f"unexpected thread_name: {ns['thread_name']}")
     require(ns["elf_prefix"] == "nano-store-shortcut", f"unexpected elf_prefix: {ns['elf_prefix']}")
@@ -746,9 +755,9 @@ def main():
             f"zip-to-elf update detection failed: {res_sm_elf}",
         )
 
-        # Independent sequential versioning (v1, v2, v3, ... ignoring upstream semver tags)
-        upstream_only = ["v0.8.4", "v0.9.0", "v0.9.1-17064f8", "v0.9.1-pre-8736bec", "v1-pre-abc1234", "vpswloader-2"]
-        require(gen_version.parse_sequential_tags(upstream_only) == [], "upstream/non-integer tags must be ignored")
+        # Independent sequential versioning (v1, v2, v3, ... ignoring upstream semver and catalog tags)
+        upstream_only = ["v0.8.4", "v0.9.0", "v0.9.1-17064f8", "v0.9.1-pre-8736bec", "v1-pre-abc1234", "vpswloader-2", "catalog"]
+        require(gen_version.parse_sequential_tags(upstream_only) == [], "upstream/non-integer/catalog tags must be ignored")
         require(gen_version.resolve_base_version(all_tags=upstream_only, head_tags=[], dirty=False) == "1", "first fork version must be 1")
 
         # Numeric sorting: v10 > v9 -> next is 11

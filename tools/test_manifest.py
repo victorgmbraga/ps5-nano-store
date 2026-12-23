@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for tools/gen_release_manifest.py and tools/gen_store_assets.py."""
+"""Tests for tools/gen_release_manifest.py, tools/catalog_plan.py, and tools/gen_store_assets.py."""
 
+import copy
 import hashlib
 import json
 import os
@@ -12,7 +13,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from gen_release_manifest import build_manifest, main as manifest_main
+from catalog_plan import plan_catalog_update, plan_store_release, render_catalog_notes
+from gen_release_manifest import build_icons_catalog, build_manifest, main as manifest_main
 from gen_store_assets import ICON_MAP, build_inlined_html, main as assets_main
 from profile_config import validate_all_profiles
 
@@ -100,6 +102,250 @@ def test_release_manifest():
         require(failed, "build_manifest must fail when no ELFs match")
 
 
+def test_decoupled_catalog_merge_and_icons():
+    profiles = validate_all_profiles()
+    repo = "victorgmbraga/ps5-nano-store"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # 1. Full Store v3 + rolling `catalog` bootstrap
+        boot_dir = os.path.join(tmp, "boot")
+        os.makedirs(boot_dir)
+        for p in profiles:
+            ver = "3" if p["id"] == "nano-store" else p["app_version"]
+            elf_name = f"{p['elf_prefix']}_v{ver}.elf"
+            with open(os.path.join(boot_dir, elf_name), "wb") as f:
+                f.write(f"BOOT-{p['id']}-{ver}".encode("utf-8") * 12)
+        with open(os.path.join(boot_dir, "nano-store_v3.elf"), "wb") as f:
+            f.write(b"BOOT-STORE-V3" * 20)
+
+        boot_manifest_path = os.path.join(tmp, "boot_manifest.json")
+        icons_path = os.path.join(tmp, "icons.json")
+        obsolete_path = os.path.join(tmp, "boot_obsolete.txt")
+        rc = manifest_main([
+            "--assets-dir", boot_dir,
+            "--version", "3",
+            "--tag", "v3",
+            "--repo", repo,
+            "--catalog-tag", "catalog",
+            "--store-version", "3",
+            "--store-tag", "v3",
+            "--output", boot_manifest_path,
+            "--icons-output", icons_path,
+            "--obsolete-out", obsolete_path,
+        ])
+        require(rc == 0, "decoupled bootstrap manifest_main failed")
+
+        with open(boot_manifest_path, "r", encoding="utf-8") as f:
+            boot_m = json.load(f)
+        by_id = {e["id"]: e for e in boot_m["profiles"]}
+        require(by_id["nano-store"]["version"] == "3", "nano-store version mismatch")
+        require(by_id["nano-store"]["tag"] == "v3", "nano-store tag mismatch")
+        require(
+            by_id["nano-store"]["url"] == f"https://github.com/{repo}/releases/download/v3/nano-store-shortcut_v3.elf",
+            f"unexpected nano-store url: {by_id['nano-store']['url']}",
+        )
+        require(by_id["elfldr"]["version"] == "0.28", "elfldr per-app version mismatch")
+        require(by_id["elfldr"]["tag"] == "v0.28", "elfldr per-app tag mismatch")
+        require(
+            by_id["elfldr"]["url"] == f"https://github.com/{repo}/releases/download/catalog/nano-store-elfldr_v0.28.elf",
+            f"unexpected elfldr catalog url: {by_id['elfldr']['url']}",
+        )
+        require(boot_m["store"]["version"] == "3" and boot_m["store"]["tag"] == "v3", "store block mismatch")
+        with open(obsolete_path, "r", encoding="utf-8") as f:
+            require(f.read().strip() == "", "bootstrap must not report obsolete ELFs")
+
+        # Dynamic icons.json validation
+        with open(icons_path, "r", encoding="utf-8") as f:
+            icons_doc = json.load(f)
+        require(icons_doc["schema"] == 1, "icons.json schema mismatch")
+        for expected_key in ("icon", "nano-jb", "nano-store", "elfldr", "ftpsrv", "pswloader", "ps5-linux"):
+            require(
+                expected_key in icons_doc["icons"] and icons_doc["icons"][expected_key].startswith("<svg"),
+                f"missing SVG in icons.json for {expected_key}",
+            )
+
+        # 2. Incremental single-app update: bump elfldr from 0.28 -> 0.29 in catalog
+        inc_dir = os.path.join(tmp, "inc")
+        os.makedirs(inc_dir)
+        new_elfldr_data = b"NEW-ELFLDR-0.29" * 30
+        with open(os.path.join(inc_dir, "nano-store-elfldr_v0.29.elf"), "wb") as f:
+            f.write(new_elfldr_data)
+
+        updated_profiles = copy.deepcopy(profiles)
+        for p in updated_profiles:
+            if p["id"] == "elfldr":
+                p["app_version"] = "0.29"
+                p["payload"]["tag"] = "v0.29"
+                p["payloads"][0]["tag"] = "v0.29"
+
+        inc_obs = os.path.join(tmp, "inc_obsolete.txt")
+        inc_m = build_manifest(
+            assets_dir=inc_dir,
+            version="catalog",
+            tag="catalog",
+            repo=repo,
+            profiles=updated_profiles,
+            existing_manifest=boot_m,
+            catalog_tag="catalog",
+            obsolete_out=inc_obs,
+        )
+        inc_by_id = {e["id"]: e for e in inc_m["profiles"]}
+        require(inc_by_id["elfldr"]["version"] == "0.29", "elfldr version was not updated")
+        require(inc_by_id["elfldr"]["elf"] == "nano-store-elfldr_v0.29.elf", "elfldr filename mismatch")
+        require(
+            inc_by_id["elfldr"]["sha256"] == hashlib.sha256(new_elfldr_data).hexdigest(),
+            "elfldr sha256 mismatch",
+        )
+        # Untouched apps and nano-store must be preserved verbatim
+        require(inc_by_id["nano-store"] == by_id["nano-store"], "nano-store entry was unexpectedly mutated")
+        require(inc_by_id["ftpsrv"] == by_id["ftpsrv"], "untouched ftpsrv entry was unexpectedly mutated")
+        require(inc_m["store"] == boot_m["store"], "store block was not preserved during catalog merge")
+        with open(inc_obs, "r", encoding="utf-8") as f:
+            obs_lines = [l.strip() for l in f if l.strip()]
+        require(obs_lines == ["nano-store-elfldr_v0.28.elf"], f"unexpected obsolete list: {obs_lines}")
+
+        # 3. Removed catalog profile cleanup
+        prev_with_ghost = copy.deepcopy(boot_m)
+        prev_with_ghost["profiles"].append({
+            "id": "retired-tool",
+            "app_name": "Retired Tool",
+            "title_id": "WKRT00001",
+            "port": 18195,
+            "thread_name": "wkrt.elf",
+            "placement": "media",
+            "hide_after_launch": False,
+            "summary": "retired v1.0",
+            "version": "1.0",
+            "tag": "v1.0",
+            "repo": repo,
+            "elf": "nano-store-retired-tool_v1.0.elf",
+            "sha256": "a" * 64,
+            "size": 1000,
+            "url": f"https://github.com/{repo}/releases/download/catalog/nano-store-retired-tool_v1.0.elf",
+        })
+        rem_obs = os.path.join(tmp, "rem_obsolete.txt")
+        rem_m = build_manifest(
+            assets_dir=os.path.join(tmp, "empty_inc"),
+            version="catalog",
+            tag="catalog",
+            repo=repo,
+            profiles=profiles,
+            existing_manifest=prev_with_ghost,
+            catalog_tag="catalog",
+            obsolete_out=rem_obs,
+        )
+        require("retired-tool" not in {e["id"] for e in rem_m["profiles"]}, "removed profile lingered in manifest")
+        with open(rem_obs, "r", encoding="utf-8") as f:
+            rem_lines = [l.strip() for l in f if l.strip()]
+        require(rem_lines == ["nano-store-retired-tool_v1.0.elf"], f"removed profile ELF missing from obsolete: {rem_lines}")
+
+
+def test_catalog_plan():
+    profiles = validate_all_profiles()
+    repo = "victorgmbraga/ps5-nano-store"
+    util_ids = sorted(p["id"] for p in profiles if p["id"] != "nano-store")
+
+    # Build a synthetic up-to-date catalog manifest
+    existing = {
+        "schema": 1,
+        "version": "3",
+        "tag": "v3",
+        "repo": repo,
+        "generated_at": "2026-12-23T12:00:00Z",
+        "profiles": [],
+    }
+    for p in profiles:
+        is_store = p["id"] == "nano-store"
+        ver = "3" if is_store else p["app_version"]
+        rel_tag = "v3" if is_store else "catalog"
+        existing["profiles"].append({
+            "id": p["id"],
+            "app_name": p["app_name"],
+            "title_id": p["title_id"],
+            "version": ver,
+            "tag": f"v{ver}",
+            "elf": f"{p['elf_prefix']}_v{ver}.elf",
+            "url": f"https://github.com/{repo}/releases/download/{rel_tag}/{p['elf_prefix']}_v{ver}.elf",
+        })
+
+    # Bootstrap when no existing manifest
+    p_boot = plan_catalog_update(mode="changed", changed_files=[], existing_manifest=None, profiles=profiles)
+    require(p_boot["profiles"] == util_ids and p_boot["needs_publish"] is True, f"bad bootstrap plan: {p_boot}")
+
+    # Single changed profile JSON
+    p_one = plan_catalog_update(
+        mode="changed",
+        changed_files=["profiles/elfldr.json"],
+        existing_manifest=existing,
+        profiles=profiles,
+    )
+    require(p_one["profiles"] == ["elfldr"] and p_one["needs_publish"] is True, f"bad single plan: {p_one}")
+
+    # Single changed utility SVG icon rebuilds only that profile
+    p_icon = plan_catalog_update(
+        mode="changed",
+        changed_files=["assets/ftpsrv-icon.svg"],
+        existing_manifest=existing,
+        profiles=profiles,
+    )
+    require(p_icon["profiles"] == ["ftpsrv"] and p_icon["needs_publish"] is True, f"bad icon plan: {p_icon}")
+
+    # External SVG icon change (kstuff-ng-icon.svg) publishes icons.json with 0 ELF rebuilds
+    p_ext_svg = plan_catalog_update(
+        mode="changed",
+        changed_files=["assets/kstuff-ng-icon.svg"],
+        existing_manifest=existing,
+        profiles=profiles,
+    )
+    require(p_ext_svg["profiles"] == [] and p_ext_svg["needs_publish"] is True, f"bad ext svg plan: {p_ext_svg}")
+
+    # Unrelated doc edit requires no catalog publish
+    p_noop = plan_catalog_update(
+        mode="changed",
+        changed_files=["README.md"],
+        existing_manifest=existing,
+        profiles=profiles,
+    )
+    require(p_noop["profiles"] == [] and p_noop["needs_publish"] is False, f"bad noop plan: {p_noop}")
+
+    # Legacy v2 URL in existing manifest triggers migration build
+    legacy_existing = copy.deepcopy(existing)
+    for item in legacy_existing["profiles"]:
+        if item["id"] == "ps5save":
+            item["url"] = f"https://github.com/{repo}/releases/download/v2/nano-store-ps5save_v2.elf"
+    p_mig = plan_catalog_update(
+        mode="changed",
+        changed_files=[],
+        existing_manifest=legacy_existing,
+        profiles=profiles,
+    )
+    require(p_mig["profiles"] == ["ps5save"], f"legacy URL migration failed: {p_mig}")
+
+    # Store-only release plan rebuilds ZERO utility apps
+    r_store = plan_store_release(
+        changed_files=["frontend/store/index.html", "store/http_server.c"],
+        existing_manifest=existing,
+        rebuild_catalog="auto",
+        profiles=profiles,
+    )
+    require(r_store["catalog_profiles"] == [] and r_store["reason"] == "store-only", f"bad store-only plan: {r_store}")
+
+    # Engine change rebuilds ALL utility apps
+    r_engine = plan_store_release(
+        changed_files=["src/main.c"],
+        existing_manifest=existing,
+        rebuild_catalog="auto",
+        profiles=profiles,
+    )
+    require(r_engine["catalog_profiles"] == util_ids and r_engine["engine_changed"] is True, f"bad engine plan: {r_engine}")
+
+    # Catalog release notes rendering
+    notes = render_catalog_notes(existing, repo=repo, catalog_tag="catalog", sha="abc1234")
+    require("manifest.json" in notes and "icons.json" in notes, "catalog notes missing metadata links")
+    require("| `elfldr` | ELF Loader | `v0.28` |" in notes, "catalog notes missing elfldr row")
+    require("PSWloader Notice" in notes, "catalog notes missing PSWloader notice")
+
+
 def test_store_assets_and_ui_js():
     html_in = os.path.join(ROOT, "frontend", "store", "index.html")
     html_bytes = build_inlined_html(html_in)
@@ -109,8 +355,13 @@ def test_store_assets_and_ui_js():
     for icon_id in ICON_MAP:
         require(f'"{icon_id}":"<svg' in html_text, f"missing inlined SVG for {icon_id}")
     require("X-WKALI-Request" in html_text, "Store UI must send X-WKALI-Request header")
-    require("/api/install" in html_text and "/api/update-all" in html_text and "/api/uninstall" in html_text,
-            "Store UI missing expected API routes")
+    require(
+        "/api/install" in html_text
+        and "/api/update-all" in html_text
+        and "/api/uninstall" in html_text
+        and "/api/icons" in html_text,
+        "Store UI missing expected API routes",
+    )
 
     # Syntax-check the inline <script> block with Node.js.
     m = re.search(r"<script>([\s\S]*?)</script>", html_text)
@@ -142,11 +393,16 @@ def test_store_assets_and_ui_js():
             c_txt = f.read()
         require("assets_cacert_pem[]" in c_txt and "assets_cacert_pem_size" in c_txt, "bad ca header")
 
+    icons_cat = build_icons_catalog()
+    require(icons_cat["schema"] == 1 and len(icons_cat["icons"]) >= 10, "unexpected icons catalog size")
+
 
 def main():
     test_release_manifest()
+    test_decoupled_catalog_merge_and_icons()
+    test_catalog_plan()
     test_store_assets_and_ui_js()
-    print("Manifest and Store asset tests passed.")
+    print("Manifest, catalog planner, and Store asset tests passed.")
     return 0
 
 

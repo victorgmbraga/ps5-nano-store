@@ -13,6 +13,9 @@ on:
       profile:
         type: string
         default: all
+      rebuild_catalog:
+        type: string
+        default: auto
 
 permissions:
   contents: read
@@ -24,11 +27,15 @@ jobs:
       BUILD_TYPE: ${{ inputs.prerelease && 'pre-release' || 'stable' }}
       CUSTOM_VERSION: ${{ inputs.custom_version }}
       TARGET_PROFILE: ${{ inputs.profile || 'all' }}
+      REBUILD_CATALOG: ${{ inputs.rebuild_catalog || 'auto' }}
+      PRERELEASE: ${{ inputs.prerelease }}
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       full_version: ${{ steps.version.outputs.full_version }}
       sha: ${{ steps.version.outputs.sha }}
       mark_latest: ${{ steps.version.outputs.mark_latest }}
+      decoupled: ${{ steps.version.outputs.decoupled }}
+      catalog_reason: ${{ steps.version.outputs.catalog_reason }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -49,12 +56,45 @@ jobs:
             exit 1
           fi
           target="${TARGET_PROFILE:-all}"
+          decoupled="false"
+          catalog_profiles=""
+          catalog_reason="self-contained"
 
-          if [[ "$target" == "all" ]]; then
-            profiles="$(python3 tools/profile_config.py --list | paste -sd' ' -)"
+          if [[ "$target" == "all" && "$PRERELEASE" != "true" ]]; then
+            decoupled="true"
+            store_profiles="nano-store"
             build_store="true"
             tag="v${full_version}"
             mark_latest="true"
+
+            prev_seq_tag="$(git tag --list 'v*' | grep -E '^v[1-9][0-9]*$' | sort -V | tail -n 1 || true)"
+            : > changed_files.txt
+            if [[ -n "$prev_seq_tag" ]]; then
+              git diff --name-only "$prev_seq_tag..HEAD" > changed_files.txt || true
+            fi
+
+            existing_arg=()
+            if gh release view catalog >/dev/null 2>&1 && \
+               gh release download catalog -p manifest.json -O existing_catalog_manifest.json 2>/dev/null; then
+              existing_arg=(--existing-manifest existing_catalog_manifest.json)
+            fi
+
+            python3 tools/catalog_plan.py \
+              --release-plan \
+              --changed-files-file changed_files.txt \
+              "${existing_arg[@]}" \
+              --rebuild-catalog "$REBUILD_CATALOG" \
+              --catalog-tag catalog \
+              --github-output plan.env
+
+            catalog_profiles="$(grep '^catalog_profiles=' plan.env | cut -d= -f2- || true)"
+            catalog_reason="$(grep '^reason=' plan.env | cut -d= -f2- || echo "auto")"
+            profiles="$store_profiles"
+          elif [[ "$target" == "all" ]]; then
+            profiles="$(python3 tools/profile_config.py --list | paste -sd' ' -)"
+            build_store="true"
+            tag="v${full_version}"
+            mark_latest="false"
           elif [[ "$target" == "store" || "$target" == "manager" ]]; then
             profiles=""
             build_store="true"
@@ -83,13 +123,17 @@ jobs:
 
           echo "BUILD_VERSION=$full_version" >> "$GITHUB_ENV"
           echo "BUILD_PROFILES=$profiles" >> "$GITHUB_ENV"
+          echo "CATALOG_PROFILES=$catalog_profiles" >> "$GITHUB_ENV"
           echo "BUILD_STORE=$build_store" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "DECOUPLED=$decoupled" >> "$GITHUB_ENV"
           {
             echo "tag=$tag"
             echo "full_version=$full_version"
             echo "sha=$(git rev-parse HEAD)"
             echo "mark_latest=$mark_latest"
+            echo "decoupled=$decoupled"
+            echo "catalog_reason=$catalog_reason"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
@@ -133,10 +177,11 @@ jobs:
           rm -rf release-assets
           mkdir -p release-assets
           : > release-assets/manifest.tsv
+          : > release-assets/catalog.tsv
 
           for profile in $BUILD_PROFILES; do
-            echo "=== Building profile: $profile ==="
-            PROFILE="$profile" bash build_release.sh
+            echo "=== Building release profile: $profile (v${BUILD_VERSION}) ==="
+            PROFILE="$profile" BUILD_VERSION="$BUILD_VERSION" bash build_release.sh
             elf_prefix="$(PROFILE="$profile" python3 tools/profile_config.py --get elf_prefix)"
             app_name="$(PROFILE="$profile" python3 tools/profile_config.py --get app_name)"
             title_id="$(PROFILE="$profile" python3 tools/profile_config.py --get title_id)"
@@ -146,15 +191,49 @@ jobs:
           done
 
           if [[ "${BUILD_STORE:-false}" == "true" ]]; then
-            echo "=== Building PS5 Nano Store ==="
-            PROFILE=store bash build_release.sh
+            echo "=== Building PS5 Nano Store (v${BUILD_VERSION}) ==="
+            PROFILE=store BUILD_VERSION="$BUILD_VERSION" bash build_release.sh
             store_elf="nano-store_v${BUILD_VERSION}.elf"
             mv "$store_elf" "release-assets/$store_elf"
             printf '%s\n' "$store_elf" > release-assets/store.txt
           fi
 
-          if [[ "${TARGET_PROFILE:-all}" == "all" ]]; then
-            echo "=== Generating release manifest.json ==="
+          if [[ "${DECOUPLED:-false}" == "true" ]]; then
+            for profile in ${CATALOG_PROFILES:-}; do
+              app_ver="$(PROFILE="$profile" python3 tools/profile_config.py --get app_version)"
+              elf_prefix="$(PROFILE="$profile" python3 tools/profile_config.py --get elf_prefix)"
+              app_name="$(PROFILE="$profile" python3 tools/profile_config.py --get app_name)"
+              title_id="$(PROFILE="$profile" python3 tools/profile_config.py --get title_id)"
+              if [[ -z "$app_ver" ]]; then
+                echo "Error: utility profile $profile has no app_version" >&2
+                exit 1
+              fi
+              echo "=== Building catalog profile: $profile (v${app_ver}) ==="
+              PROFILE="$profile" BUILD_VERSION="$app_ver" bash build_release.sh
+              elf="${elf_prefix}_v${app_ver}.elf"
+              mv "$elf" "release-assets/$elf"
+              printf '%s\t%s\t%s\t%s\t%s\n' "$profile" "$app_name" "$title_id" "$app_ver" "$elf" >> release-assets/catalog.tsv
+            done
+
+            existing_arg=()
+            if [[ -f existing_catalog_manifest.json ]]; then
+              existing_arg=(--existing-manifest existing_catalog_manifest.json)
+            fi
+            echo "=== Generating decoupled catalog manifest.json & icons.json ==="
+            python3 tools/gen_release_manifest.py \
+              --assets-dir release-assets \
+              --version "$BUILD_VERSION" \
+              --tag "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --catalog-tag catalog \
+              --store-version "$BUILD_VERSION" \
+              --store-tag "$RELEASE_TAG" \
+              "${existing_arg[@]}" \
+              --output release-assets/manifest.json \
+              --icons-output release-assets/icons.json \
+              --obsolete-out release-assets/obsolete.txt
+          elif [[ "${TARGET_PROFILE:-all}" == "all" ]]; then
+            echo "=== Generating self-contained pre-release manifest.json ==="
             python3 tools/gen_release_manifest.py \
               --assets-dir release-assets \
               --version "$BUILD_VERSION" \
@@ -195,6 +274,8 @@ jobs:
           TAG: ${{ needs.build.outputs.tag }}
           SHA: ${{ needs.build.outputs.sha }}
           MARK_LATEST: ${{ needs.build.outputs.mark_latest }}
+          DECOUPLED: ${{ needs.build.outputs.decoupled }}
+          CATALOG_REASON: ${{ needs.build.outputs.catalog_reason }}
           PRERELEASE: ${{ inputs.prerelease }}
           SOURCE_REF: ${{ inputs.ref || github.ref_name }}
           REPO: ${{ github.repository }}
@@ -211,7 +292,7 @@ jobs:
             flags+=(--latest=false)
           fi
 
-          previous_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          previous_tag="$(git tag --list 'v*' | grep -E '^v[1-9][0-9]*$' | sort -V | tail -n 1 || true)"
           if [[ -n "$previous_tag" ]]; then
             changelog="**Full Changelog** (since [$previous_tag](https://github.com/$REPO/releases/tag/$previous_tag)): https://github.com/$REPO/compare/$previous_tag...$TAG"
           else
@@ -249,18 +330,18 @@ jobs:
             fi
             if [[ -n "$store_elf" ]]; then
               printf '## PS5 Nano Store (Recommended)\n\n'
-              printf 'Send a single ELF to your PS5 to browse, install, batch-update, or uninstall Nano Store and Nano JB shortcuts directly from the PS5 browser:\n\n'
+              printf 'Send a single ELF to your PS5 to browse, install, batch-update, or uninstall Nano Store, Nano JB, and offline utility shortcuts directly from the PS5 browser:\n\n'
               printf -- '- Run directly: [%s](https://github.com/%s/releases/download/%s/%s)\n' \
                 "$store_elf" "$REPO" "$TAG" "$store_elf"
               if [[ -f release-assets/manifest.json ]]; then
-                printf -- '- Release metadata: [manifest.json](https://github.com/%s/releases/download/%s/manifest.json)\n' \
+                printf -- '- Release metadata (compatibility mirror): [manifest.json](https://github.com/%s/releases/download/%s/manifest.json)\n' \
                   "$REPO" "$TAG"
               fi
               printf '\n'
             fi
             if [[ -s release-assets/manifest.tsv ]]; then
               cat <<'HEADER'
-          ## Individual Profile Installers
+          ## Release Assets
 
           | Profile | Homescreen App | Title ID | File |
           |---|---|---|---|
@@ -270,6 +351,18 @@ jobs:
                 printf '| `%s` | %s | `%s` | [%s](https://github.com/%s/releases/download/%s/%s) |\n' \
                   "$profile" "$app_name" "$title_id" "$elf" "$REPO" "$TAG" "$elf"
               done < release-assets/manifest.tsv
+            fi
+            if [[ "$DECOUPLED" == "true" ]]; then
+              printf '\n## Utility App Catalog\n\n'
+              printf 'Individual utility shortcuts are published independently in the rolling [`catalog`](https://github.com/%s/releases/tag/catalog) release (each app tracks its own upstream version).\n' "$REPO"
+              if [[ -s release-assets/catalog.tsv ]]; then
+                printf '\nRebuilt in this release (`%s`):\n\n' "$CATALOG_REASON"
+                while IFS=$'\t' read -r profile app_name title_id app_ver elf; do
+                  [[ -n "$elf" ]] || continue
+                  printf -- '- `%s` (%s `v%s`): [%s](https://github.com/%s/releases/download/catalog/%s)\n' \
+                    "$profile" "$app_name" "$app_ver" "$elf" "$REPO" "$elf"
+                done < release-assets/catalog.tsv
+              fi
             fi
             printf '\n## Licenses & Third-Party Notices\n\n'
             printf 'The installer and launcher components are licensed under [GPL-3.0](https://github.com/%s/blob/%s/LICENSE). Corresponding source links and full notices for all bundled payloads are listed in [THIRD_PARTY_NOTICES.md](https://github.com/%s/blob/%s/THIRD_PARTY_NOTICES.md).\n' \
@@ -284,3 +377,47 @@ jobs:
 
           gh release create "$TAG" --target "$SHA" --title "$title" \
             --notes-file release_body.md "${flags[@]}" "${elf_files[@]}"
+
+          if [[ "$DECOUPLED" == "true" ]]; then
+            echo "=== Syncing rolling catalog release ==="
+            python3 tools/catalog_plan.py \
+              --catalog-notes release-assets/manifest.json \
+              --repo "$REPO" \
+              --catalog-tag catalog \
+              --sha "$SHA" \
+              --output catalog_body.md
+
+            cat_files=(
+              release-assets/manifest.json
+              release-assets/icons.json
+            )
+            if [[ -s release-assets/catalog.tsv ]]; then
+              while IFS=$'\t' read -r _p _n _t _v elf; do
+                [[ -n "$elf" ]] || continue
+                cat_files+=("release-assets/$elf")
+              done < release-assets/catalog.tsv
+            fi
+
+            if ! gh release view catalog >/dev/null 2>&1; then
+              gh release create catalog \
+                --target "$SHA" \
+                --title "PS5 Nano Store App Catalog" \
+                --notes-file catalog_body.md \
+                --latest=false \
+                "${cat_files[@]}"
+            else
+              gh release upload catalog --clobber "${cat_files[@]}"
+              gh release edit catalog \
+                --title "PS5 Nano Store App Catalog" \
+                --notes-file catalog_body.md \
+                --latest=false
+            fi
+
+            if [[ -s release-assets/obsolete.txt ]]; then
+              while IFS= read -r old_elf; do
+                [[ -n "$old_elf" ]] || continue
+                echo "Deleting superseded catalog asset: $old_elf"
+                gh release delete-asset catalog "$old_elf" --yes || true
+              done < release-assets/obsolete.txt
+            fi
+          fi

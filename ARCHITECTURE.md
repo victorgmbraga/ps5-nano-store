@@ -130,26 +130,40 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
 
 1. **Loopback UI (`127.0.0.1:18199`):** `store/http_server.c` serves the
    self-contained `frontend/store/index.html` UI (with local SVG icons embedded
-   as data URIs) and exposes `GET /api/status` plus hardened `POST` +
-   `X-WKALI-Request: 1` + origin-checked action endpoints (`/api/refresh`,
-   `/api/install`, `/api/update-all`, `/api/uninstall`, `/api/exit`).
-2. **Federated Release Manifests & Verified HTTPS:** `store/http_server.c`
+   as data URIs plus dynamic catalog icon loading via `GET /api/icons`) and
+   exposes `GET /api/status` plus hardened `POST` + `X-WKALI-Request: 1` +
+   origin-checked action endpoints (`/api/refresh`, `/api/install`,
+   `/api/update-all`, `/api/uninstall`, `/api/exit`).
+2. **Federated Decoupled Catalog & Verified HTTPS:** `store/http_server.c`
    fetches and merges `manifest.json` from both
    `https://github.com/victorgmbraga/ps5-nano-jb/releases/latest/download/manifest.json`
-   and
-   `https://github.com/victorgmbraga/ps5-nano-store/releases/latest/download/manifest.json`
-   over statically linked `libcurl` + `mbedTLS` with the embedded Mozilla CA
-   bundle (`CURLOPT_CAINFO_BLOB`, strict TLS verification, HTTPS-only protocols
-   and redirects) and a PS5 UDP DNS `getaddrinfo` fallback (`store/dns_fallback*.c`).
-3. **Installed App Detection & Legacy Migration (`nano_meta.txt`):** Both
-   individual installers (`src/http_server.c`) and Nano Store write
-   `/user/app/<title_id>/sce_sys/nano_meta.txt` recording `profile`, `version`,
-   `title_id`, `app_name`, `repo`, and optional `suppress_app_ids`.
-   `store/installed_scan.c` inspects `/user/app/`, matches legacy
-   `ps5-nano-loader` / `nano-manager` (`WKMG00001`) and retired `kstuff-*`
-   variant (`WKKS00001`) installs by Title ID, and flags repo or profile-ID
-   mismatches for seamless one-click migration to `ps5-nano-store` and unified
-   `ps5-nano-jb`.
+   and the rolling `ps5-nano-store` catalog
+   `https://github.com/victorgmbraga/ps5-nano-store/releases/download/catalog/manifest.json`
+   (falling back to `releases/latest/download/manifest.json` if needed), plus a
+   best-effort fetch of
+   `https://github.com/victorgmbraga/ps5-nano-store/releases/download/catalog/icons.json`
+   so brand-new catalog apps display custom SVG icons without rebuilding the
+   Store binary. All transfers run over statically linked `libcurl` + `mbedTLS`
+   with the embedded Mozilla CA bundle (`CURLOPT_CAINFO_BLOB`, strict TLS
+   verification, HTTPS-only protocols and redirects) and a PS5 UDP DNS
+   `getaddrinfo` fallback (`store/dns_fallback*.c`).
+3. **Per-App Versioning, Installed Detection & Migration (`nano_meta.txt`):**
+   Each utility shortcut in `catalog` carries its own upstream version
+   (`version`/`tag` per profile entry, e.g. `0.28` for `elfldr`, `1.18` for
+   `web-file-manager`), while `nano-store` tracks sequential Store releases
+   (`v3`, `v4`, …). Both individual installers (`src/http_server.c`) and Nano
+   Store write `/user/app/<title_id>/sce_sys/nano_meta.txt` recording
+   `profile`, `version`, `title_id`, `app_name`, `repo`, `sha256` (recorded by
+   Nano Store), and optional `suppress_app_ids`. `store/installed_scan.c`
+   inspects `/user/app/`, detects per-app version bumps, installer-engine
+   rebuilds (via `sha256` mismatch when the upstream version is unchanged), and
+   legacy `ps5-nano-loader` / `nano-manager` / retired `kstuff-*` migrations.
+   In GitHub Actions, `.github/workflows/catalog.yml` incrementally rebuilds
+   only changed utility profiles into `catalog` (planned by
+   `tools/catalog_plan.py`), while `.github/workflows/release.yml` cuts
+   sequential Store releases only on Store or shared engine changes (and also
+   attaches `manifest.json` to `vN` for backward compatibility with `v1`/`v2`
+   clients).
 4. **Sequential Batch Execution:** For `/api/install` and `/api/update-all`,
    the worker thread closes the PS5 browser and waits via
    `wkal_wait_browser_closed()`, downloads each release ELF to

@@ -48,6 +48,7 @@ static ManagerManifest g_manifest;
 static int g_manifest_loaded = 0;
 static int g_manifest_loading = 0;
 static char g_manifest_error[192] = "";
+static char *g_icons_json = NULL;
 static ManagerJobState g_job;
 
 typedef struct {
@@ -188,9 +189,45 @@ static void *refresh_worker(void *arg) {
     int jb_ok = (fetch_and_parse_manifest(MANAGER_JB_MANIFEST_URL,
                                           MANAGER_JB_ALLOWED_URL_PREFIX,
                                           jb_m, jb_err, sizeof(jb_err)) == 0);
-    int loader_ok = (fetch_and_parse_manifest(MANAGER_MANIFEST_URL,
+    int loader_ok = (fetch_and_parse_manifest(MANAGER_CATALOG_MANIFEST_URL,
                                               MANAGER_ALLOWED_URL_PREFIX,
                                               loader_m, loader_err, sizeof(loader_err)) == 0);
+    if (!loader_ok) {
+        char fallback_err[192] = "";
+        loader_ok = (fetch_and_parse_manifest(MANAGER_MANIFEST_URL,
+                                              MANAGER_ALLOWED_URL_PREFIX,
+                                              loader_m, fallback_err, sizeof(fallback_err)) == 0);
+        if (!loader_ok && fallback_err[0] != '\0') {
+            snprintf(loader_err, sizeof(loader_err), "%s", fallback_err);
+        }
+    }
+
+    /* Best-effort fetch of dynamic catalog icons.json so newly added catalog
+     * apps display crisp icons without requiring a Nano Store binary update. */
+    char *icons_raw = NULL;
+    size_t icons_len = 0;
+    char icons_err[128] = "";
+    if (manager_https_get_memory(MANAGER_CATALOG_ICONS_URL, MANAGER_MAX_ICONS_SIZE,
+                                 &icons_raw, &icons_len, icons_err, sizeof(icons_err)) == 0) {
+        /* Trim trailing whitespace and perform basic JSON object sanity check. */
+        while (icons_len > 0 && (icons_raw[icons_len - 1] == ' ' || icons_raw[icons_len - 1] == '\t' ||
+                                 icons_raw[icons_len - 1] == '\r' || icons_raw[icons_len - 1] == '\n')) {
+            icons_raw[--icons_len] = '\0';
+        }
+        if (icons_len >= 2 && icons_raw[0] == '{' && icons_raw[icons_len - 1] == '}') {
+            pthread_mutex_lock(&g_lock);
+            free(g_icons_json);
+            g_icons_json = icons_raw;
+            pthread_mutex_unlock(&g_lock);
+            icons_raw = NULL;
+            installer_log("[WKMG] Dynamic catalog icons loaded (%zu bytes)\n", icons_len);
+        } else {
+            free(icons_raw);
+            icons_raw = NULL;
+        }
+    } else {
+        installer_log("[WKMG] Optional icons.json unavailable (%s); using built-in icons\n", icons_err);
+    }
 
     if (!jb_ok && !loader_ok) {
         free(jb_m);
@@ -251,6 +288,8 @@ void manager_http_init(void) {
     g_manifest_loaded = 0;
     g_manifest_loading = 0;
     g_manifest_error[0] = '\0';
+    free(g_icons_json);
+    g_icons_json = NULL;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -739,6 +778,20 @@ enum MHD_Result manager_http_on_request(void *cls,
             return queue_error_json(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, origin, "Out of memory");
         }
         return queue_json(conn, MHD_HTTP_OK, origin, json, 1);
+    }
+
+    /* Dynamic catalog icons endpoint (falls back to empty map when offline) */
+    if (strcmp(url, "/api/icons") == 0 && strcmp(method, "GET") == 0) {
+        char *copy = NULL;
+        pthread_mutex_lock(&g_lock);
+        if (g_icons_json) {
+            copy = strdup(g_icons_json);
+        }
+        pthread_mutex_unlock(&g_lock);
+        if (copy) {
+            return queue_json(conn, MHD_HTTP_OK, origin, copy, 1);
+        }
+        return queue_json(conn, MHD_HTTP_OK, origin, "{\"schema\":1,\"icons\":{}}", 0);
     }
 
     /* Mutating API endpoints require POST + X-WKALI-Request: 1 + allowed origin */

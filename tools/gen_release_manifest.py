@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Generate release manifest.json consumed by PS5 Nano Store.
+"""Generate release manifest.json and dynamic icons.json consumed by PS5 Nano Store.
 
-The manifest lists every built profile installer ELF in a release along with its
-PS5 identity, variant family, payload summary, file size, SHA-256 digest, and
-GitHub Release download URL so the on-console Nano Store can install and update
-profiles online without needing GitHub API calls or hard-coded release catalogs.
-
-Usage:
-    python3 tools/gen_release_manifest.py \
-        --assets-dir release-assets \
-        --version 1 \
-        --tag v1 \
-        --repo victorgmbraga/ps5-nano-store \
-        --output release-assets/manifest.json
+Supports both full builds and decoupled incremental catalog updates:
+  - Utility profiles use their own per-app upstream version (e.g. `0.28`,
+    `1.18`) and live under the fixed `catalog` GitHub release tag, so updating
+    one app only rebuilds and updates that single entry.
+  - `nano-store` uses its sequential Store release version/tag (e.g. `3`/`v3`)
+    and points to its versioned release asset (`v3/nano-store-shortcut_v3.elf`).
+  - Passing `--existing-manifest` preserves untouched profiles from the current
+    catalog while replacing only the profiles present in `--assets-dir`, and
+    optionally writes superseded `catalog` ELF filenames to `--obsolete-out`
+    for cleanup.
+  - Passing `--icons-output` emits `icons.json` with inline SVG artwork for
+    every checked-in profile (plus `nano-jb` and default `icon`) so newly added
+    catalog apps render crisp icons without updating the Store binary.
 """
 
 import argparse
@@ -25,7 +26,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from profile_config import DEFAULT_PROFILE, validate_all_profiles
+from profile_config import validate_all_profiles
 
 
 def sha256_file(path):
@@ -59,7 +60,70 @@ def payload_summary(profile, version=None):
     return " + ".join(parts)
 
 
-def build_manifest(assets_dir, version, tag, repo, profiles=None, generated_at=None):
+def _format_tag(ver):
+    if not ver:
+        return ""
+    return ver if ver[0] in ("v", "V") else f"v{ver}"
+
+
+def _read_svg(path):
+    with open(path, "r", encoding="utf-8") as sf:
+        svg = sf.read().strip()
+        if svg.startswith("<?xml"):
+            idx = svg.find("?>")
+            if idx != -1:
+                svg = svg[idx + 2 :].strip()
+    return svg
+
+
+def build_icons_catalog(profiles=None):
+    if profiles is None:
+        profiles = validate_all_profiles()
+
+    icons = {}
+    static_extras = {
+        "icon": os.path.join(ROOT, "assets", "icon.svg"),
+        "nano-jb": os.path.join(ROOT, "assets", "kstuff-ng-icon.svg"),
+        "nano-manager": os.path.join(ROOT, "assets", "nano-store-icon.svg"),
+    }
+    for key, path in static_extras.items():
+        if os.path.isfile(path) and path.lower().endswith(".svg"):
+            icons[key] = _read_svg(path)
+
+    for p in profiles:
+        icon_path = p.get("icon_path") or ""
+        if icon_path and os.path.isfile(icon_path) and icon_path.lower().endswith(".svg"):
+            icons[p["id"]] = _read_svg(icon_path)
+
+    return {"schema": 1, "icons": dict(sorted(icons.items()))}
+
+
+def _find_profile_elf(assets_dir, elf_prefix, candidates):
+    if not assets_dir or not os.path.isdir(assets_dir):
+        return None, None
+    for ver in candidates:
+        if not ver:
+            continue
+        name = f"{elf_prefix}_v{ver}.elf"
+        path = os.path.join(assets_dir, name)
+        if os.path.isfile(path):
+            return name, path
+    return None, None
+
+
+def build_manifest(
+    assets_dir,
+    version,
+    tag,
+    repo,
+    profiles=None,
+    generated_at=None,
+    existing_manifest=None,
+    catalog_tag=None,
+    store_version=None,
+    store_tag=None,
+    obsolete_out=None,
+):
     if profiles is None:
         profiles = order_profiles(validate_all_profiles())
     else:
@@ -69,18 +133,78 @@ def build_manifest(assets_dir, version, tag, repo, profiles=None, generated_at=N
         datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     )
 
+    existing_by_id = {}
+    existing_store = None
+    if existing_manifest:
+        for item in existing_manifest.get("profiles") or []:
+            if isinstance(item, dict) and item.get("id"):
+                existing_by_id[item["id"]] = item
+        if isinstance(existing_manifest.get("store"), dict):
+            existing_store = existing_manifest["store"]
+
+    decoupled = bool(catalog_tag)
+    effective_store_ver = str(store_version or ("" if decoupled else version) or "")
+    effective_store_tag = str(
+        store_tag or (_format_tag(effective_store_ver) if effective_store_ver else "") or tag
+    )
+    if decoupled and not effective_store_ver and "nano-store" in existing_by_id:
+        effective_store_ver = str(existing_by_id["nano-store"].get("version") or "")
+        effective_store_tag = str(existing_by_id["nano-store"].get("tag") or _format_tag(effective_store_ver))
+
     entries = []
+    obsolete_catalog_elfs = []
+    current_ids = {p["id"] for p in profiles}
+
     for p in profiles:
-        elf_name = f"{p['elf_prefix']}_v{version}.elf"
-        elf_path = os.path.join(assets_dir, elf_name)
-        if not os.path.isfile(elf_path):
-            continue
-        size = os.path.getsize(elf_path)
-        digest = sha256_file(elf_path)
+        pid = p["id"]
+        is_store = pid == "nano-store"
         placement = "games" if (p.get("display_location") == 138) else "media"
+
+        if is_store:
+            target_ver = effective_store_ver or str(version)
+            release_tag = effective_store_tag or str(tag)
+            candidates = [target_ver, str(version)]
+        elif decoupled:
+            target_ver = p.get("app_version") or str(version)
+            release_tag = catalog_tag
+            candidates = [target_ver]
+        else:
+            target_ver = str(version)
+            release_tag = str(tag)
+            candidates = [str(version)]
+
+        elf_name, elf_path = _find_profile_elf(assets_dir, p["elf_prefix"], candidates)
+        prev = existing_by_id.get(pid)
+
+        if elf_name and elf_path:
+            size = os.path.getsize(elf_path)
+            digest = sha256_file(elf_path)
+            entry_tag = _format_tag(target_ver) if is_store else (
+                _format_tag(target_ver) if decoupled else release_tag
+            )
+            url = f"https://github.com/{repo}/releases/download/{release_tag}/{elf_name}"
+            if (
+                decoupled
+                and not is_store
+                and prev
+                and prev.get("elf")
+                and prev["elf"] != elf_name
+                and f"/releases/download/{catalog_tag}/" in str(prev.get("url") or "")
+            ):
+                obsolete_catalog_elfs.append(prev["elf"])
+        elif prev and prev.get("elf") and prev.get("sha256") and prev.get("url"):
+            elf_name = prev["elf"]
+            size = int(prev["size"])
+            digest = prev["sha256"]
+            url = prev["url"]
+            target_ver = str(prev.get("version") or target_ver)
+            entry_tag = str(prev.get("tag") or _format_tag(target_ver))
+        else:
+            continue
+
         entries.append(
             {
-                "id": p["id"],
+                "id": pid,
                 "variant_of": p.get("variant_of") or "",
                 "app_name": p["app_name"],
                 "title_id": p["title_id"],
@@ -88,27 +212,49 @@ def build_manifest(assets_dir, version, tag, repo, profiles=None, generated_at=N
                 "thread_name": p["thread_name"],
                 "placement": placement,
                 "hide_after_launch": bool(p.get("hide_after_launch", False)),
-                "summary": payload_summary(p, version=version),
+                "summary": payload_summary(p, version=target_ver),
+                "version": target_ver,
+                "tag": entry_tag,
+                "repo": str(repo),
                 "elf": elf_name,
                 "sha256": digest,
                 "size": size,
-                "url": f"https://github.com/{repo}/releases/download/{tag}/{elf_name}",
+                "url": url,
             }
         )
 
-    if not entries:
-        raise SystemExit(f"Error: no matching profile ELFs found in {assets_dir} for version {version!r}")
+    # Mark ELFs from removed catalog profiles as obsolete for cleanup.
+    if decoupled and existing_by_id:
+        for old_id, prev in existing_by_id.items():
+            if (
+                old_id not in current_ids
+                and prev.get("elf")
+                and f"/releases/download/{catalog_tag}/" in str(prev.get("url") or "")
+            ):
+                obsolete_catalog_elfs.append(prev["elf"])
 
-    store_elf = f"nano-store_v{version}.elf"
-    store_path = os.path.join(assets_dir, store_elf)
+    if not entries:
+        raise SystemExit(
+            f"Error: no matching profile ELFs found in {assets_dir} (or existing manifest) for version {version!r}"
+        )
+
+    store_ver_for_bin = effective_store_ver or str(version)
+    store_tag_for_bin = effective_store_tag or str(tag)
+    store_elf_name, store_elf_path = _find_profile_elf(
+        assets_dir, "nano-store", [store_ver_for_bin, str(version)]
+    )
     store_info = None
-    if os.path.isfile(store_path):
+    if store_elf_name and store_elf_path:
         store_info = {
-            "elf": store_elf,
-            "sha256": sha256_file(store_path),
-            "size": os.path.getsize(store_path),
-            "url": f"https://github.com/{repo}/releases/download/{tag}/{store_elf}",
+            "elf": store_elf_name,
+            "version": store_ver_for_bin,
+            "tag": store_tag_for_bin,
+            "sha256": sha256_file(store_elf_path),
+            "size": os.path.getsize(store_elf_path),
+            "url": f"https://github.com/{repo}/releases/download/{store_tag_for_bin}/{store_elf_name}",
         }
+    elif existing_store:
+        store_info = existing_store
 
     manifest = {
         "schema": 1,
@@ -120,28 +266,62 @@ def build_manifest(assets_dir, version, tag, repo, profiles=None, generated_at=N
     }
     if store_info is not None:
         manifest["store"] = store_info
+
+    if obsolete_out is not None:
+        os.makedirs(os.path.dirname(os.path.abspath(obsolete_out)), exist_ok=True)
+        unique_obsolete = sorted(set(obsolete_catalog_elfs))
+        with open(obsolete_out, "w", encoding="utf-8") as f:
+            for item in unique_obsolete:
+                f.write(f"{item}\n")
+
     return manifest
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Generate PS5 Nano Store release manifest.json.")
-    parser.add_argument("--assets-dir", required=True, help="Directory containing built release ELFs.")
-    parser.add_argument("--version", required=True, help="Release version string (without leading v).")
-    parser.add_argument("--tag", required=True, help="GitHub release tag (e.g. v1).")
+    parser = argparse.ArgumentParser(description="Generate PS5 Nano Store release manifest.json and icons.json.")
+    parser.add_argument("--assets-dir", required=True, help="Directory containing newly built ELFs.")
+    parser.add_argument("--version", required=True, help="Top-level manifest version string (e.g. '3' or 'catalog').")
+    parser.add_argument("--tag", required=True, help="Top-level GitHub release tag (e.g. 'v3' or 'catalog').")
     parser.add_argument("--repo", default="victorgmbraga/ps5-nano-store", help="GitHub owner/repo.")
     parser.add_argument("--output", required=True, help="Output path for manifest.json.")
+    parser.add_argument("--existing-manifest", default=None, help="Existing manifest.json to merge untouched profiles from.")
+    parser.add_argument("--catalog-tag", default=None, help="Fixed catalog release tag (e.g. 'catalog') for per-app decoupled mode.")
+    parser.add_argument("--store-version", default=None, help="Store release version (without leading v) for nano-store entry.")
+    parser.add_argument("--store-tag", default=None, help="Store release tag (e.g. 'v3') for nano-store entry.")
+    parser.add_argument("--icons-output", default=None, help="Optional output path for dynamic icons.json.")
+    parser.add_argument("--obsolete-out", default=None, help="Optional output file listing superseded catalog ELF filenames.")
     args = parser.parse_args(argv)
+
+    existing = None
+    if args.existing_manifest and os.path.isfile(args.existing_manifest):
+        with open(args.existing_manifest, "r", encoding="utf-8") as f:
+            existing = json.load(f)
 
     manifest = build_manifest(
         assets_dir=args.assets_dir,
         version=args.version,
         tag=args.tag,
         repo=args.repo,
+        existing_manifest=existing,
+        catalog_tag=args.catalog_tag,
+        store_version=args.store_version,
+        store_tag=args.store_tag,
+        obsolete_out=args.obsolete_out,
     )
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
+
+    if args.icons_output:
+        icons_cat = build_icons_catalog()
+        os.makedirs(os.path.dirname(os.path.abspath(args.icons_output)), exist_ok=True)
+        with open(args.icons_output, "w", encoding="utf-8") as f:
+            json.dump(icons_cat, f, separators=(",", ":"))
+            f.write("\n")
+        print(
+            f"Generated {args.icons_output} ({len(icons_cat['icons'])} SVG icons)"
+        )
 
     print(
         f"Generated {args.output} ({len(manifest['profiles'])} profiles, tag={args.tag})"

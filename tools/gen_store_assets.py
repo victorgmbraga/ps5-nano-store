@@ -13,6 +13,10 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+from profile_config import validate_all_profiles
+
 ICON_MAP = {
     "icon": "assets/icon.svg",
     "nano-store": "assets/nano-store-icon.svg",
@@ -30,6 +34,15 @@ ICON_MAP = {
     "web-file-manager": "assets/web-file-manager-icon.svg",
     "ps5save": "assets/ps5save-icon.svg",
 }
+
+
+def resolve_icon_map():
+    merged = dict(ICON_MAP)
+    for p in validate_all_profiles():
+        icon_path = p.get("icon_path") or ""
+        if icon_path.lower().endswith(".svg") and os.path.isfile(icon_path):
+            merged[p["id"]] = os.path.relpath(icon_path, ROOT).replace("\\", "/")
+    return merged
 
 
 def emit_header(path, symbol, data):
@@ -51,9 +64,11 @@ def build_inlined_html(template_path):
     with open(template_path, "r", encoding="utf-8") as f:
         html = f.read()
 
-    # Load unique SVGs once and inline them as a clean JS object so the Manager
-    # UI renders crisp local icons with zero external requests.
-    unique_files = sorted(set(ICON_MAP.values()))
+    # Load unique SVGs once and inline them as a clean JS object so the Store
+    # UI renders crisp local icons with zero external requests (also merged
+    # with dynamic catalog icons.json at runtime when online).
+    icon_map = resolve_icon_map()
+    unique_files = sorted(set(icon_map.values()))
     svg_by_file = {}
     for rel in unique_files:
         full = os.path.join(ROOT, rel)
@@ -65,7 +80,7 @@ def build_inlined_html(template_path):
                     svg = svg[idx + 2 :].strip()
             svg_by_file[rel] = svg
 
-    icon_dict = {k: svg_by_file[v] for k, v in ICON_MAP.items()}
+    icon_dict = {k: svg_by_file[v] for k, v in icon_map.items()}
     icons_json = json.dumps(icon_dict, separators=(",", ":")).replace("</", "<\\/")
     html = html.replace("/*[[ICONS_JSON]]*/{}", icons_json)
     return html.encode("utf-8")
