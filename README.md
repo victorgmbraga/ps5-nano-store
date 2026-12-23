@@ -52,7 +52,7 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/pswloader-icon.svg" width="64" alt="PSWloader" /><br>
       <b>PSWloader</b><br>
-      <sub><a href="https://github.com/mr-Native/PSWloader">PSWloader</a> <code>v1.4-PRE3.1</code></sub><br>
+      <sub><a href="https://github.com/mr-Native/PSWloader">PSWloader</a> <code>v1.4</code></sub><br>
       <sub>Windows UEFI bootloader</sub><br>
       <sub><code>WKPW00001</code> &middot; <code>:18183</code></sub>
     </td>

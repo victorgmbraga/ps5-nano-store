@@ -2,6 +2,7 @@
 
 ## Catalog Updates (rolling `catalog` release — no Store binary bump required)
 
+* Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4-PRE3.1` to `v1.4` (PS5 Pro support, NAGi 39v10 GPU driver stack, redesigned Dashboard UI, and display/hardware improvements).
 * Added 8 curated utility apps to the rolling `catalog` release with custom SVG icons (loaded dynamically by **Nano Store `v3`** via `icons.json`) and automatic Web UI routing / duplicate shortcut suppression:
   * **PKG Manager** (`pkg-manager`, `WKPK00001`, `:18192`, Web UI `:8844`, suppresses `PKGM00001`)
   * **Garlic Save Manager** (`garlic-savemgr`, `WKGS00001`, `:18193`, Web UI `:8082`)
