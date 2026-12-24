@@ -163,6 +163,14 @@ STORE_BUILD := build/store
 STORE_HTML_H := $(STORE_BUILD)/assets_index_html.h
 STORE_CA_H := $(STORE_BUILD)/assets_cacert_pem.h
 STORE_CA_BUNDLE ?= $(TARGET)/etc/ca-bundle.crt
+STORE_STUB_CC := $(if $(wildcard $(SDK)/bin/clang),$(SDK)/bin/clang,clang)
+STORE_STUB_LD := $(if $(wildcard $(SDK)/bin/ld.lld),$(SDK)/bin/ld.lld,ld.lld)
+STORE_STUB_CFLAGS := --target=x86_64-sie-ps5 -ffreestanding -fPIC -fvisibility=hidden -Os -Wall -Werror \
+	-fno-stack-protector -fno-jump-tables -fno-builtin \
+	-fno-asynchronous-unwind-tables -Iinclude
+STORE_STUB_BOOT_O := $(STORE_BUILD)/shellui_hide_boot.o
+STORE_STUB_HOOKS_O := $(STORE_BUILD)/shellui_hide_hooks.o
+STORE_STUB_BIN := $(STORE_BUILD)/shellui_hide_stub.bin
 STORE_SRCS := \
 	store/main.c \
 	store/http_server.c \
@@ -175,6 +183,8 @@ STORE_SRCS := \
 	store/ps5_exec.c \
 	src/app_suppress.c \
 	src/browser_close.c \
+	src/home_placement.c \
+	launcher/shellui_hide.c \
 	$(INSTALLER_COMMON)/ps5_launcher.c \
 	$(INSTALLER_COMMON)/log.c \
 	$(INSTALLER_COMMON)/notification.c \
@@ -182,8 +192,8 @@ STORE_SRCS := \
 	third_party/ps5-elfldr/pt.c \
 	third_party/ps5-elfldr/notify.c
 STORE_CFLAGS := -Os -Wall -Wframe-larger-than=12288 -ffunction-sections -fdata-sections \
-	-Istore -I$(STORE_BUILD) -Iinclude -I$(INSTALLER_COMMON) \
-	-Ithird_party/ps5-elfldr -I$(TARGET)/include
+	-Istore -I$(STORE_BUILD) -Wa,-I$(STORE_BUILD) -Iinclude -I$(SQLITE_DIR) \
+	-I$(INSTALLER_COMMON) -Ithird_party/ps5-elfldr -I$(TARGET)/include
 STORE_LDFLAGS := -Wl,--gc-sections -Wl,--wrap=getaddrinfo
 STORE_LIBS := \
 	$(TARGET)/lib/libcurl.a \
@@ -194,6 +204,17 @@ STORE_LIBS := \
 	-L$(TARGET)/lib -lpthread \
 	-lSceNetCtl -lSceUserService -lSceSystemService -lSceAppInstUtil \
 	-lSceHttp2 -lSceSsl -lSceNet
+
+$(STORE_STUB_BOOT_O): launcher/shellui_hide_boot.S include/shellui_hide_shared.h
+	@mkdir -p $(STORE_BUILD)
+	$(STORE_STUB_CC) $(STORE_STUB_CFLAGS) -c -o $@ $<
+
+$(STORE_STUB_HOOKS_O): launcher/shellui_hide_hooks.c include/shellui_hide_shared.h
+	@mkdir -p $(STORE_BUILD)
+	$(STORE_STUB_CC) $(STORE_STUB_CFLAGS) -c -o $@ $<
+
+$(STORE_STUB_BIN): $(STORE_STUB_BOOT_O) $(STORE_STUB_HOOKS_O) launcher/shellui_hide.ld
+	$(STORE_STUB_LD) --no-relax --oformat=binary -T launcher/shellui_hide.ld -o $@ $(STORE_STUB_BOOT_O) $(STORE_STUB_HOOKS_O)
 
 $(STORE_HTML_H) $(STORE_CA_H): frontend/store/index.html $(wildcard assets/*.svg) tools/gen_store_assets.py $(STORE_CA_BUNDLE)
 	@mkdir -p $(STORE_BUILD)
@@ -206,8 +227,8 @@ $(STORE_HTML_H) $(STORE_CA_H): frontend/store/index.html $(wildcard assets/*.svg
 store: $(STORE_ELF)
 manager: store
 
-$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_SRCS) $(wildcard store/*.h) include/app_suppress.h include/browser_close.h
-	$(CC) $(STORE_CFLAGS) $(STORE_LDFLAGS) -o $@ $(STORE_SRCS) $(STORE_LIBS)
+$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/app_suppress.h include/browser_close.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
+	$(CC) $(STORE_CFLAGS) $(STORE_LDFLAGS) -o $@ $(STORE_SRCS) $(SQLITE_OBJ) $(STORE_LIBS)
 	$(STRIP) $@
 
 dev: page

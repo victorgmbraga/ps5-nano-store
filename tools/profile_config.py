@@ -484,6 +484,12 @@ def load_profile(profile_spec=None, env=None):
             raise ProfileError(f"Profile {profile_id!r} cannot set variant_of to itself")
 
     app_name = _check_display_text(env.get("APP_NAME") or raw.get("app_name", ""), "app_name")
+    raw_author = raw.get("author")
+    explicit_author = (
+        _check_display_text(raw_author, "author", max_len=64)
+        if raw_author is not None and str(raw_author).strip() != ""
+        else ""
+    )
 
     title_id = str(env.get("TITLE_ID") or raw.get("title_id", "")).strip()
     if not RE_TITLE_ID.match(title_id):
@@ -576,6 +582,7 @@ def load_profile(profile_spec=None, env=None):
         "variant_of": variant_of,
         "source_path": source_path,
         "app_name": app_name,
+        "author": _derive_author(explicit_author, payloads),
         "app_version": _derive_app_version(raw, payloads),
         "title_id": title_id,
         "port": port,
@@ -595,6 +602,24 @@ def load_profile(profile_spec=None, env=None):
         "payload": payloads[0],
         "payloads": payloads,
     }
+
+
+KNOWN_REPO_AUTHORS = {
+    "ps5-payload-dev": "John Törnblom",
+}
+
+
+def _derive_author(explicit_author, payloads):
+    """Return the developer credit for a profile from an explicit 'author'
+    field or derived from the primary upstream GitHub repository owner."""
+    if explicit_author:
+        return explicit_author
+    if payloads:
+        repo = str(payloads[0].get("repo") or "").strip()
+        if "/" in repo:
+            owner = repo.split("/", 1)[0].strip()
+            return KNOWN_REPO_AUTHORS.get(owner, owner)
+    return ""
 
 
 def _derive_app_version(raw, payloads):
@@ -672,6 +697,7 @@ def flat_fields(profile):
         "variant_of": profile["variant_of"],
         "source_path": profile["source_path"],
         "app_name": profile["app_name"],
+        "author": profile.get("author") or "",
         "app_version": profile.get("app_version") or "",
         "title_id": profile["title_id"],
         "port": str(profile["port"]),

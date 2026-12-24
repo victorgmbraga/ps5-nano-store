@@ -49,6 +49,15 @@ def order_profiles(profiles):
     return store_group + others
 
 
+def profile_author(profile, repo=""):
+    author = str(profile.get("author") or "").strip()
+    if author:
+        return author
+    if repo and "/" in str(repo):
+        return str(repo).split("/", 1)[0].strip()
+    return ""
+
+
 def payload_summary(profile, version=None):
     if profile["id"] == "nano-store":
         ver = f"v{version}" if version else "built-in"
@@ -207,6 +216,7 @@ def build_manifest(
                 "id": pid,
                 "variant_of": p.get("variant_of") or "",
                 "app_name": p["app_name"],
+                "author": profile_author(p, repo=repo),
                 "title_id": p["title_id"],
                 "port": p["port"],
                 "thread_name": p["thread_name"],

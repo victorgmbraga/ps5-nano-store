@@ -289,10 +289,39 @@ def main():
             )
             app_db = os.path.join(tmp, "app.db")
             info_db = os.path.join(tmp, "appinfo.db")
+            home_dir = os.path.join(tmp, "home")
+            valid_asi = os.path.join(home_dir, "179a0cd8", "nobackup", "rnps", "NPXS40002", "asi_sqlite.db")
+            skip_asi = os.path.join(home_dir, "not-hex", "nobackup", "rnps", "NPXS40002", "asi_sqlite.db")
+            for asi_path in (valid_asi, skip_asi):
+                os.makedirs(os.path.dirname(asi_path), exist_ok=True)
+                con_asi = sqlite3.connect(asi_path)
+                con_asi.execute("CREATE TABLE table_key_value (key TEXT PRIMARY KEY, value TEXT);")
+                con_asi.executemany(
+                    "INSERT INTO table_key_value VALUES (?,?)",
+                    [
+                        ("rnps-home-ui:query-cache:games", '{"items":[]}'),
+                        ("rnps-home-ui:query-cache:media", '{"items":[]}'),
+                        ("rnps-home-ui:keep-me", '{"ok":true}'),
+                    ],
+                )
+                con_asi.commit()
+                con_asi.close()
+
             create_fixture_dbs(app_db, info_db)
-            subprocess.run([db_bin, app_db, info_db], check=True)
+            subprocess.run([db_bin, app_db, info_db, home_dir], check=True)
             verify_fixture_dbs(app_db, info_db)
-            print("Home placement checks passed: pure helpers + live SQLite app.db/appinfo.db fixtures.")
+
+            con_v = sqlite3.connect(valid_asi)
+            valid_keys = [r[0] for r in con_v.execute("SELECT key FROM table_key_value ORDER BY key")]
+            con_v.close()
+            assert valid_keys == ["rnps-home-ui:keep-me"], f"unexpected remaining cache keys: {valid_keys}"
+
+            con_s = sqlite3.connect(skip_asi)
+            skip_keys = [r[0] for r in con_s.execute("SELECT key FROM table_key_value ORDER BY key")]
+            con_s.close()
+            assert len(skip_keys) == 3, f"non-hex user dir should be skipped: {skip_keys}"
+
+            print("Home placement checks passed: pure helpers + live SQLite app.db/appinfo.db/asi_sqlite.db fixtures.")
         else:
             print("Home placement checks passed: pure helpers (SQLite amalgamation not cached).")
 

@@ -22,6 +22,11 @@ GITHUB_API = "https://api.github.com"
 RE_VERSIONED_ASSET = re.compile(
     r"^(?P<prefix>.+?[-_])(?P<v>v?)\d+(?:\.\d+)*(?:[-._A-Za-z0-9]*)?(?P<ext>\.[^.]+)$"
 )
+RE_PRERELEASE_TAG = re.compile(r"(?:^|[-._\d])(?:alpha|beta|rc|pre|dev)(?:$|[-._\d])", re.IGNORECASE)
+
+
+def is_prerelease_tag(tag):
+    return bool(RE_PRERELEASE_TAG.search(str(tag or "")))
 
 
 def _fetch_releases(repo, token="", per_page=10):
@@ -57,7 +62,7 @@ def _versioned_asset_pattern(expected_asset):
     return re.compile(rf"^{prefix}{v_opt}\d+(?:\.\d+)*(?:[-._A-Za-z0-9]*)?{ext}$")
 
 
-def select_release_asset(releases, expected_asset, archive_member=""):
+def select_release_asset(releases, expected_asset, archive_member="", include_prereleases=True):
     """Pick the newest non-draft release containing the expected asset.
 
     Matching order per release:
@@ -74,6 +79,8 @@ def select_release_asset(releases, expected_asset, archive_member=""):
 
     for rel in releases:
         if rel.get("draft"):
+            continue
+        if rel.get("prerelease") and not include_prereleases:
             continue
         assets = rel.get("assets") or []
         for asset in assets:
@@ -102,7 +109,7 @@ def select_release_asset(releases, expected_asset, archive_member=""):
     return None, None
 
 
-def compare_profile_release(profile, releases, payload=None):
+def compare_profile_release(profile, releases, payload=None, include_prereleases=False):
     payload = payload or profile["payload"]
     label = (
         f"{profile['id']}/{payload['name']}"
@@ -110,10 +117,17 @@ def compare_profile_release(profile, releases, payload=None):
         else profile["id"]
     )
     archive_member = str(payload.get("archive_member") or "")
-    rel, asset = select_release_asset(releases, payload["asset"], archive_member=archive_member)
+    allow_pre = include_prereleases or is_prerelease_tag(payload.get("tag"))
+    rel, asset = select_release_asset(
+        releases,
+        payload["asset"],
+        archive_member=archive_member,
+        include_prereleases=allow_pre,
+    )
     if not rel or not asset:
         return {
             "profile": label,
+            "profile_id": profile["id"],
             "app_name": profile["app_name"],
             "payload_name": payload["name"],
             "repo": payload["repo"],
@@ -123,6 +137,8 @@ def compare_profile_release(profile, releases, payload=None):
             "latest_tag": None,
             "latest_asset": None,
             "latest_sha256": "",
+            "download_url": "",
+            "is_prerelease": False,
             "release_url": "",
             "published_at": "",
             "update_available": False,
@@ -132,6 +148,9 @@ def compare_profile_release(profile, releases, payload=None):
     latest_tag = str(rel.get("tag_name") or "")
     latest_asset = str(asset.get("name") or "")
     latest_sha256 = _extract_sha256(asset)
+    download_url = str(asset.get("browser_download_url") or "")
+    if not download_url and payload.get("repo") and latest_tag and latest_asset:
+        download_url = f"https://github.com/{payload['repo']}/releases/download/{latest_tag}/{latest_asset}"
     same_tag = latest_tag == payload["tag"]
     same_asset = latest_asset == payload["asset"]
     if archive_member and latest_asset.lower().endswith(".zip"):
@@ -146,6 +165,7 @@ def compare_profile_release(profile, releases, payload=None):
 
     return {
         "profile": label,
+        "profile_id": profile["id"],
         "app_name": profile["app_name"],
         "payload_name": payload["name"],
         "repo": payload["repo"],
@@ -155,6 +175,8 @@ def compare_profile_release(profile, releases, payload=None):
         "latest_tag": latest_tag,
         "latest_asset": latest_asset,
         "latest_sha256": latest_sha256,
+        "download_url": download_url,
+        "is_prerelease": bool(rel.get("prerelease")),
         "release_url": str(rel.get("html_url") or ""),
         "published_at": str(rel.get("published_at") or ""),
         "update_available": update_available,
@@ -191,6 +213,11 @@ def main(argv=None):
         action="store_true",
         help="Exit with code 2 when any payload update is available.",
     )
+    parser.add_argument(
+        "--include-prereleases",
+        action="store_true",
+        help="Consider GitHub prereleases even for profiles pinned to stable tags.",
+    )
     args = parser.parse_args(argv)
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
@@ -207,7 +234,14 @@ def main(argv=None):
             try:
                 if repo not in release_cache:
                     release_cache[repo] = _fetch_releases(repo, token=token)
-                results.append(compare_profile_release(profile, release_cache[repo], payload=payload))
+                results.append(
+                    compare_profile_release(
+                        profile,
+                        release_cache[repo],
+                        payload=payload,
+                        include_prereleases=args.include_prereleases,
+                    )
+                )
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
                 errors += 1
                 label = (

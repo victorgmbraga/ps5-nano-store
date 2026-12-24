@@ -15,6 +15,7 @@ TOOLS = os.path.join(ROOT, "tools")
 LOADER = os.path.join(ROOT, "third_party", "ps5-webkit-remote-loader")
 sys.path.insert(0, TOOLS)
 
+import apply_updates
 import check_updates
 import gen_version
 import profile_config
@@ -805,6 +806,109 @@ def main():
             res_sm_elf["update_available"] is True and res_sm_elf["latest_asset"] == "shadowmountplus.elf",
             f"zip-to-elf update detection failed: {res_sm_elf}",
         )
+
+        # Stable profiles must skip GitHub prereleases by default unless include_prereleases=True
+        mock_pre_and_stable = [
+            {
+                "tag_name": "v0.29-rc1",
+                "draft": False,
+                "prerelease": True,
+                "html_url": "https://example.invalid/rc1",
+                "published_at": "2026-12-31T00:00:00Z",
+                "assets": [{"name": elfldr["payload"]["asset"], "digest": "sha256:" + "9" * 64}],
+            },
+            {
+                "tag_name": elfldr["payload"]["tag"],
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://example.invalid/stable",
+                "published_at": "2026-12-16T00:00:00Z",
+                "assets": [{"name": elfldr["payload"]["asset"], "digest": "sha256:" + elfldr["payload"]["sha256"]}],
+            },
+        ]
+        res_skip_pre = check_updates.compare_profile_release(elfldr, mock_pre_and_stable)
+        require(
+            res_skip_pre["update_available"] is False and res_skip_pre["latest_tag"] == elfldr["payload"]["tag"],
+            f"stable profile should skip prerelease by default: {res_skip_pre}",
+        )
+        res_inc_pre = check_updates.compare_profile_release(elfldr, mock_pre_and_stable, include_prereleases=True)
+        require(
+            res_inc_pre["update_available"] is True and res_inc_pre["latest_tag"] == "v0.29-rc1",
+            f"include_prereleases=True should detect prerelease: {res_inc_pre}",
+        )
+
+        # apply_updates ELF validation, zip extraction, profile JSON & README patching
+        valid_elf = bytearray(128)
+        valid_elf[0:4] = b"\x7fELF"
+        valid_elf[4] = 2  # ELFCLASS64
+        valid_elf[5] = 1  # ELFDATA2LSB
+        valid_elf[18:20] = (62).to_bytes(2, "little")  # EM_X86_64
+        valid_elf_bytes = bytes(valid_elf)
+        valid_elf_sha = apply_updates.sha256_bytes(valid_elf_bytes)
+
+        insp = apply_updates.inspect_downloaded_asset(
+            valid_elf_bytes, "demo.elf", expected_digest=valid_elf_sha
+        )
+        require(insp["sha256"] == valid_elf_sha and insp["is_zip"] is False, f"unexpected inspect: {insp}")
+
+        bad_elf_rejected = False
+        try:
+            apply_updates.inspect_downloaded_asset(b"NOT-AN-ELF" * 20, "bad.elf")
+        except ValueError:
+            bad_elf_rejected = True
+        require(bad_elf_rejected, "non-ELF payload must be rejected by apply_updates")
+
+        digest_mismatch_rejected = False
+        try:
+            apply_updates.inspect_downloaded_asset(valid_elf_bytes, "demo.elf", expected_digest="0" * 64)
+        except ValueError:
+            digest_mismatch_rejected = True
+        require(digest_mismatch_rejected, "SHA-256 digest mismatch must be rejected by apply_updates")
+
+        with tempfile.TemporaryDirectory() as upd_tmp:
+            prof_copy = os.path.join(upd_tmp, "elfldr.json")
+            with open(os.path.join(ROOT, "profiles", "elfldr.json"), "r", encoding="utf-8") as src_f:
+                orig_elfldr_json = src_f.read()
+            with open(prof_copy, "w", encoding="utf-8") as dst_f:
+                dst_f.write(orig_elfldr_json)
+
+            apply_updates.apply_payload_update_to_json(
+                prof_copy, "elfldr", "v0.29", "elfldr-ps5.elf", insp
+            )
+            with open(prof_copy, "r", encoding="utf-8") as f:
+                patched_prof = json.load(f)
+            require(
+                patched_prof["payload"]["tag"] == "v0.29"
+                and patched_prof["payload"]["sha256"] == valid_elf_sha,
+                f"profile JSON patch failed: {patched_prof}",
+            )
+
+            readme_copy = os.path.join(upd_tmp, "README.md")
+            with open(readme_copy, "w", encoding="utf-8") as rf:
+                rf.write(
+                    '<sub>by <a href="https://github.com/ps5-payload-dev/elfldr">John Törnblom</a> &middot; <code>v0.28</code></sub>\n'
+                )
+            changed_readme = apply_updates.update_readme_version(
+                readme_copy, "ps5-payload-dev/elfldr", "v0.28", "v0.29"
+            )
+            require(changed_readme is True, "README version update failed")
+            with open(readme_copy, "r", encoding="utf-8") as rf:
+                require("<code>v0.29</code>" in rf.read(), "README version tag not updated")
+
+            pr_md = apply_updates.format_pr_summary(
+                [{
+                    "profile": "elfldr",
+                    "app_name": "ELF Loader",
+                    "repo": "ps5-payload-dev/elfldr",
+                    "old_tag": "v0.28",
+                    "new_tag": "v0.29",
+                    "sha256": valid_elf_sha,
+                    "release_url": "https://github.com/ps5-payload-dev/elfldr/releases/tag/v0.29",
+                }],
+                [],
+                15,
+            )
+            require("ELF Loader" in pr_md and "v0.29" in pr_md and "catalog.yml" in pr_md, "unexpected PR summary")
 
         # Independent sequential versioning (v1, v2, v3, ... ignoring upstream semver and catalog tags)
         upstream_only = ["v0.8.4", "v0.9.0", "v0.9.1-17064f8", "v0.9.1-pre-8736bec", "v1-pre-abc1234", "vpswloader-2", "catalog"]

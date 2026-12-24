@@ -1,5 +1,12 @@
 # Changelog
 
+## v5
+
+* **Unified flat Store catalog:** Merged **Nano JB** (`WKKS00001`) into the same single grid as all other apps in **Nano Store** (`frontend/store/index.html`) without separate category headers, with unified **Select All** / **Clear Selection** and automatic Title ID conflict protection.
+* **In-place PS5 HomeUI reload (no reboot needed):** Added a dedicated pure HomeUI reload helper (`wkal_shellui_reload_home()` in `launcher/shellui_hide.c` + `wkal_home_clear_query_cache()` in `src/home_placement.c`) and wired it into **Nano Store** (`manager_reload_homescreen()` in `store/ps5_exec.c` and `store/http_server.c`). After installing, updating, or uninstalling shortcuts, **Nano Store** clears `NPXS40002`'s stale AsyncStorage query cache and invokes `ReactApplicationSceneManager.ReloadApp("NPXS40002")` in place (reusing an existing `shellui_hide` stub when present or mapping/unmapping temporarily), falling back gracefully to a reboot notice only if reload is unavailable.
+* **Developer credits on every app:** Added optional `author` metadata across `tools/profile_config.py`, `tools/gen_release_manifest.py` (`manifest.json`), `tools/catalog_plan.py`, `store/manifest_parse.c`, `store/http_server.c`, `frontend/store/index.html`, and `README.md` so every app card displays `by <developer>` (with built-in fallback for older manifests and `ps5-nano-jb`).
+* **Automated upstream update PR workflow:** Added `tools/apply_updates.py` (with 64-bit x86_64 ELF + SHA-256 verification, prerelease filtering in `tools/check_updates.py`, and automatic `profiles/*.json` + `README.md` updates) and upgraded `.github/workflows/check-updates.yml` to run daily and open/update a verified Pull Request on `auto/catalog-updates` whose merge triggers `catalog.yml` automatically.
+
 ## Catalog Updates (rolling `catalog` release — no Store binary bump required)
 
 * Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4` to `v1.4.1` (same `r6.2.58` loader revision with updated version labels; the upstream MediaTek Wi-Fi and health-check fixes ship in its Windows-side Updater).

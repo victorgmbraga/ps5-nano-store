@@ -80,8 +80,13 @@ def test_release_manifest():
                 f"unexpected url for {pid}: {entry['url']}",
             )
             require(bool(entry["summary"]), f"missing summary for {pid}")
+            require(bool(entry.get("author")), f"missing author for {pid}")
 
         require(by_id["ftpsrv"]["placement"] == "media", "ftpsrv placement must be media")
+        require(by_id["ftpsrv"]["author"] == "John Törnblom", f"unexpected ftpsrv author: {by_id['ftpsrv']['author']}")
+        require(by_id["pswloader"]["author"] == "mr-Native", f"unexpected pswloader author: {by_id['pswloader']['author']}")
+        require(by_id["pkg-manager"]["author"] == "itsPLK", f"unexpected pkg-manager author: {by_id['pkg-manager']['author']}")
+        require(by_id["nano-store"]["author"] == "victorgmbraga", f"unexpected nano-store author: {by_id['nano-store']['author']}")
         require(by_id["nano-store"]["title_id"] == "WKMG00001", "nano-store title_id mismatch")
         require("v42" in by_id["nano-store"]["summary"], f"unexpected nano-store summary: {by_id['nano-store']['summary']}")
 
@@ -362,6 +367,20 @@ def test_store_assets_and_ui_js():
     for icon_id in ICON_MAP:
         require(f'"{icon_id}":"<svg' in html_text, f"missing inlined SVG for {icon_id}")
     require("X-WKALI-Request" in html_text, "Store UI must send X-WKALI-Request header")
+    require(
+        'id="appsGrid"' in html_text
+        and 'id="variantsSection"' not in html_text
+        and 'id="variantsGrid"' not in html_text,
+        "Store UI must render Nano JB and other apps in a single unified grid without category sections",
+    )
+    require(
+        "job.stage === 'reloading'" in html_text and "res.data.reloaded" in html_text,
+        "Store UI must handle in-place HomeUI reload status",
+    )
+    require(
+        "card-author" in html_text and "DEFAULT_AUTHORS" in html_text,
+        "Store UI must render developer credits on app cards",
+    )
     require(
         "/api/install" in html_text
         and "/api/update-all" in html_text

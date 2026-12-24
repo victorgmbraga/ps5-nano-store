@@ -36,7 +36,7 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" colspan="3">
       <img src="./assets/nano-store-icon.svg" width="64" alt="Nano Store" /><br>
       <b>Nano Store</b> <sup><i>on-console app store, installer &amp; updater</i></sup><br>
-      <sub>Built-in PS5 Nano Store (<code>127.0.0.1:18199</code>)</sub><br>
+      <sub>by <a href="https://github.com/victorgmbraga/ps5-nano-store">victorgmbraga</a> &middot; Built-in PS5 Nano Store (<code>127.0.0.1:18199</code>)</sub><br>
       <sub>Browse, install, batch-update &amp; uninstall Nano Store and Nano JB shortcuts directly from your PS5</sub><br>
       <sub><code>WKMG00001</code> &middot; <code>:18191</code></sub>
     </td>
@@ -45,6 +45,7 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/kstuff-ng-icon.svg" width="64" alt="Nano JB" /><br>
       <b><a href="https://github.com/victorgmbraga/ps5-nano-jb">Nano JB</a></b> <sup><i>companion repo</i></sup><br>
+      <sub>by <a href="https://github.com/victorgmbraga/ps5-nano-jb">victorgmbraga</a></sub><br>
       <sub><code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code></sub><br>
       <sub>Games tab (1st slot, auto-hides, auto DNS)</sub><br>
       <sub><code>WKKS00001</code> &middot; <code>:18182</code> (via <code>ps5-nano-jb</code>)</sub>
@@ -52,14 +53,14 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/pswloader-icon.svg" width="64" alt="PSWloader" /><br>
       <b>PSWloader</b><br>
-      <sub><a href="https://github.com/mr-Native/PSWloader">PSWloader</a> <code>v1.4.1</code></sub><br>
+      <sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.1</code></sub><br>
       <sub>Windows UEFI bootloader</sub><br>
       <sub><code>WKPW00001</code> &middot; <code>:18183</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/ps5-linux-icon.svg" width="64" alt="PS5 Linux" /><br>
       <b>PS5 Linux</b><br>
-      <sub><a href="https://github.com/VivaLaVent/ps5-bazzite-deck">ps5-bazzite-deck</a> <code>v3.5.14</code></sub><br>
+      <sub>by <a href="https://github.com/VivaLaVent/ps5-bazzite-deck">VivaLaVent</a> &middot; <code>v3.5.14</code></sub><br>
       <sub>Linux kernel bootloader</sub><br>
       <sub><code>WKLN00001</code> &middot; <code>:18184</code></sub>
     </td>
@@ -68,21 +69,21 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/icon.svg" width="64" alt="ELF Loader" /><br>
       <b>ELF Loader</b><br>
-      <sub><a href="https://github.com/ps5-payload-dev/elfldr">elfldr</a> <code>v0.28</code></sub><br>
+      <sub>by <a href="https://github.com/ps5-payload-dev/elfldr">John Törnblom</a> &middot; <code>v0.28</code></sub><br>
       <sub>Payload socket <code>:9021</code></sub><br>
       <sub><code>WKEL00001</code> &middot; <code>:18185</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/ftpsrv-icon.svg" width="64" alt="FTP Server" /><br>
       <b>FTP Server</b><br>
-      <sub><a href="https://github.com/ps5-payload-dev/ftpsrv">ftpsrv</a> <code>v0.23</code></sub><br>
+      <sub>by <a href="https://github.com/ps5-payload-dev/ftpsrv">John Törnblom</a> &middot; <code>v0.23</code></sub><br>
       <sub>FTP server <code>:2121</code></sub><br>
       <sub><code>WKFT00001</code> &middot; <code>:18186</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/ps5-smbd-icon.svg" width="64" alt="SMB Server" /><br>
       <b>SMB Server</b><br>
-      <sub><a href="https://github.com/Marice/ps5-smbd">ps5-smbd</a> <code>v0.3.0</code></sub><br>
+      <sub>by <a href="https://github.com/Marice/ps5-smbd">Marice</a> &middot; <code>v0.3.0</code></sub><br>
       <sub>SMB2/3 shares <code>:445</code> (<code>ps5</code>/<code>ps5</code>)</sub><br>
       <sub><code>WKSM00001</code> &middot; <code>:18188</code></sub>
     </td>
@@ -91,21 +92,21 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/websrv-icon.svg" width="64" alt="Web Server" /><br>
       <b>Web Server</b><br>
-      <sub><a href="https://github.com/ps5-payload-dev/websrv">websrv</a> <code>v0.35</code></sub><br>
+      <sub>by <a href="https://github.com/ps5-payload-dev/websrv">John Törnblom</a> &middot; <code>v0.35</code></sub><br>
       <sub>Homebrew web hub <code>:8080</code></sub><br>
       <sub><code>WKWS00001</code> &middot; <code>:18187</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/web-file-manager-icon.svg" width="64" alt="File Manager" /><br>
       <b>File Manager</b><br>
-      <sub><a href="https://github.com/owendswang/ps5-web-file-manager">ps5-web-file-manager</a> <code>v1.18</code></sub><br>
+      <sub>by <a href="https://github.com/owendswang/ps5-web-file-manager">owendswang</a> &middot; <code>v1.18</code></sub><br>
       <sub>Web file manager <code>:8888</code></sub><br>
       <sub><code>WKFM00001</code> &middot; <code>:18189</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/ps5save-icon.svg" width="64" alt="PS5Save" /><br>
       <b>PS5Save</b><br>
-      <sub><a href="https://github.com/heni0xyz/PS5Save">PS5Save</a> <code>v4</code></sub><br>
+      <sub>by <a href="https://github.com/heni0xyz/PS5Save">heni0xyz</a> &middot; <code>v4</code></sub><br>
       <sub>USB save backup (<code>backup.conf</code>)</sub><br>
       <sub><code>WKSV00001</code> &middot; <code>:18190</code></sub>
     </td>
@@ -114,21 +115,21 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/pkg-manager-icon.svg" width="64" alt="PKG Manager" /><br>
       <b>PKG Manager</b><br>
-      <sub><a href="https://github.com/itsPLK/ps5-pkg-manager">ps5-pkg-manager</a> <code>v1.5.1</code></sub><br>
+      <sub>by <a href="https://github.com/itsPLK/ps5-pkg-manager">itsPLK</a> &middot; <code>v1.5.1</code></sub><br>
       <sub>USB, disc &amp; SMB PKG installer <code>:8844</code></sub><br>
       <sub><code>WKPK00001</code> &middot; <code>:18192</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/garlic-savemgr-icon.svg" width="64" alt="Garlic Save Manager" /><br>
       <b>Garlic Save Manager</b><br>
-      <sub><a href="https://github.com/earthonion/garlic-savemgr">garlic-savemgr</a> <code>v2.0.8</code></sub><br>
+      <sub>by <a href="https://github.com/earthonion/garlic-savemgr">earthonion</a> &middot; <code>v2.0.8</code></sub><br>
       <sub>Save decrypt/encrypt Web UI <code>:8082</code></sub><br>
       <sub><code>WKGS00001</code> &middot; <code>:18193</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/prefbar-icon.svg" width="64" alt="PrefBar" /><br>
       <b>PrefBar</b><br>
-      <sub><a href="https://github.com/X1NONs/PrefBar">PrefBar</a> <code>v0.4.0</code></sub><br>
+      <sub>by <a href="https://github.com/X1NONs/PrefBar">X1NONs</a> &middot; <code>v0.4.0</code></sub><br>
       <sub>FPS &amp; hardware HUD overlay <code>:8998</code></sub><br>
       <sub><code>WKPB00001</code> &middot; <code>:18194</code></sub>
     </td>
@@ -137,21 +138,21 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/cheatrunner-icon.svg" width="64" alt="CheatRunner" /><br>
       <b>CheatRunner</b><br>
-      <sub><a href="https://github.com/notmaj0r/CheatRunner">CheatRunner</a> <code>v0.18.1</code></sub><br>
+      <sub>by <a href="https://github.com/notmaj0r/CheatRunner">notmaj0r</a> &middot; <code>v0.18.1</code></sub><br>
       <sub>Web cheat &amp; patch trainer <code>:9999</code></sub><br>
       <sub><code>WKCR00001</code> &middot; <code>:18195</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/ps5-app-dumper-icon.svg" width="64" alt="App Dumper" /><br>
       <b>App Dumper</b><br>
-      <sub><a href="https://github.com/EchoStretch/ps5-app-dumper">ps5-app-dumper</a> <code>v2.10</code></sub><br>
+      <sub>by <a href="https://github.com/EchoStretch/ps5-app-dumper">EchoStretch</a> &middot; <code>v2.10</code></sub><br>
       <sub>USB game dumper Web UI <code>:8081</code></sub><br>
       <sub><code>WKAD00001</code> &middot; <code>:18196</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/ps4mount-icon.svg" width="64" alt="PS4Mount" /><br>
       <b>PS4Mount</b><br>
-      <sub><a href="https://github.com/gasb07/ps4mount">ps4mount</a> <code>v0.8.0</code></sub><br>
+      <sub>by <a href="https://github.com/gasb07/ps4mount">gasb07</a> &middot; <code>v0.8.0</code></sub><br>
       <sub>Run PS4 FPKGs from USB <code>:8770</code></sub><br>
       <sub><code>WKPM00001</code> &middot; <code>:18197</code></sub>
     </td>
@@ -160,14 +161,14 @@ Pre-built **Nano Store** releases (`vN` with `nano-store_vN.elf` and `nano-store
     <td align="center" width="33%">
       <img src="./assets/disk-space-analyzer-icon.svg" width="64" alt="Disk Space Analyzer" /><br>
       <b>Disk Space Analyzer</b><br>
-      <sub><a href="https://github.com/igorwojda/ps5-disk-space-analyzer">ps5-disk-space-analyzer</a> <code>v1.6.2</code></sub><br>
+      <sub>by <a href="https://github.com/igorwojda/ps5-disk-space-analyzer">igorwojda</a> &middot; <code>v1.6.2</code></sub><br>
       <sub>Storage analyzer Web UI <code>:8833</code></sub><br>
       <sub><code>WKDA00001</code> &middot; <code>:18198</code></sub>
     </td>
     <td align="center" width="33%">
       <img src="./assets/date-time-sync-icon.svg" width="64" alt="Date &amp; Time Sync" /><br>
       <b>Date &amp; Time Sync</b><br>
-      <sub><a href="https://github.com/kerrdec97/ps5-date-time-sync">ps5-date-time-sync</a> <code>v1.0.0</code></sub><br>
+      <sub>by <a href="https://github.com/kerrdec97/ps5-date-time-sync">kerrdec97</a> &middot; <code>v1.0.0</code></sub><br>
       <sub>One-shot NTP clock sync</sub><br>
       <sub><code>WKDT00001</code> &middot; <code>:18200</code></sub>
     </td>
@@ -226,7 +227,7 @@ Send a single ELF to your PS5 to install, update, or uninstall any shortcut dire
    - **Install:** select **Nano JB** (`WKKS00001`, sourced from `ps5-nano-jb`) and/or any Media-tab utility shortcuts, then select **Install Selected**.
    - **Update Installed:** batch-updates every installed shortcut (including legacy `ps5-nano-loader` / **Nano Manager** / retired `kstuff-*` variant installs) to the latest release from its respective repository.
    - **Uninstall:** removes any managed **Nano Store** / **Nano JB** shortcut (also works offline).
-4. **Reboot once**, then launch your shortcuts from the PS5 homescreen.
+4. **Nano Store** automatically clears `NPXS40002`'s query cache and reloads the PS5 homescreen in place so newly installed or removed shortcuts apply immediately without rebooting (if in-place reload is unavailable on a firmware, reboot once to apply all homescreen changes).
 
 ### Option B: Individual Profile Installer *(Offline)*
 

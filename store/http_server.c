@@ -421,17 +421,41 @@ static void *batch_worker(void *arg) {
         }
     }
 
+    int home_reloaded = 0;
+    if (ok_count > 0) {
+        (void)wkal_wait_browser_closed(5000u);
+        pthread_mutex_lock(&g_lock);
+        snprintf(g_job.stage, sizeof(g_job.stage), "reloading");
+        pthread_mutex_unlock(&g_lock);
+        home_reloaded = (manager_reload_homescreen() == 0);
+        if (home_reloaded) {
+            usleep(800000);
+        }
+    }
+
     pthread_mutex_lock(&g_lock);
     g_job.running = 0;
     snprintf(g_job.stage, sizeof(g_job.stage), "done");
     if (fail_count == 0) {
-        snprintf(g_job.summary, sizeof(g_job.summary),
-                 "%zu/%zu completed successfully. Reboot PS5 to apply all homescreen changes.",
-                 ok_count, args->count);
+        if (home_reloaded) {
+            snprintf(g_job.summary, sizeof(g_job.summary),
+                     "%zu/%zu completed successfully. Home screen reloaded.",
+                     ok_count, args->count);
+        } else {
+            snprintf(g_job.summary, sizeof(g_job.summary),
+                     "%zu/%zu completed successfully. Reboot PS5 to apply all homescreen changes.",
+                     ok_count, args->count);
+        }
     } else {
-        snprintf(g_job.summary, sizeof(g_job.summary),
-                 "%zu/%zu completed (%zu failed). Check results below.",
-                 ok_count, args->count, fail_count);
+        if (home_reloaded) {
+            snprintf(g_job.summary, sizeof(g_job.summary),
+                     "%zu/%zu completed (%zu failed). Home screen reloaded. Check results below.",
+                     ok_count, args->count, fail_count);
+        } else {
+            snprintf(g_job.summary, sizeof(g_job.summary),
+                     "%zu/%zu completed (%zu failed). Check results below.",
+                     ok_count, args->count, fail_count);
+        }
     }
     char toast[192];
     snprintf(toast, sizeof(toast), "%s", g_job.summary);
@@ -587,6 +611,8 @@ static char *build_status_json(void) {
             sb_append_jstr(&sb, p->variant_of);
             sb_appendf(&sb, ",\"app_name\":");
             sb_append_jstr(&sb, p->app_name);
+            sb_appendf(&sb, ",\"author\":");
+            sb_append_jstr(&sb, p->author);
             sb_appendf(&sb, ",\"title_id\":");
             sb_append_jstr(&sb, p->title_id);
             sb_appendf(&sb, ",\"port\":%d,\"placement\":", p->port);
@@ -884,8 +910,12 @@ enum MHD_Result manager_http_on_request(void *cls,
             if (manager_uninstall_title(MANAGER_APPS_ROOT, tid, err, sizeof(err)) != 0) {
                 return queue_error_json(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, origin, err);
             }
-            installer_notify("Uninstalled %s", tid);
-            return queue_json(conn, MHD_HTTP_OK, origin, "{\"ok\":true}", 0);
+            int reloaded = (manager_reload_homescreen() == 0);
+            installer_notify(reloaded ? "Uninstalled %s (home reloaded)" : "Uninstalled %s", tid);
+            return queue_json(conn, MHD_HTTP_OK, origin,
+                              reloaded ? "{\"ok\":true,\"reloaded\":true}"
+                                       : "{\"ok\":true,\"reloaded\":false}",
+                              0);
         }
 
         if (strcmp(url, "/api/exit") == 0) {

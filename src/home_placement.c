@@ -622,7 +622,7 @@ out:
     return rc;
 }
 
-static void hp_clear_asi_query_cache(const char *home_priv_dir) {
+void wkal_home_clear_query_cache_dir(const char *home_priv_dir) {
     if (!home_priv_dir || !home_priv_dir[0]) {
         return;
     }
@@ -680,6 +680,10 @@ static void hp_clear_asi_query_cache(const char *home_priv_dir) {
     closedir(d);
 }
 
+void wkal_home_clear_query_cache(void) {
+    wkal_home_clear_query_cache_dir(WKAL_HP_HOME_PRIV_DIR);
+}
+
 int wkal_home_placement_apply(const char *title_id,
                               int disp_location,
                               int sort_priority) {
@@ -690,8 +694,8 @@ int wkal_home_placement_apply(const char *title_id,
                                              sort_priority);
     if (rc == WKAL_HP_APPLIED) {
         /* Drop any stale NPXS40002 fast-boot experience list so the very next
-         * boot picks up the updated tab and sortPriority immediately. */
-        hp_clear_asi_query_cache(WKAL_HP_HOME_PRIV_DIR);
+         * reload or boot picks up the updated tab and sortPriority immediately. */
+        wkal_home_clear_query_cache();
     }
     return rc;
 }

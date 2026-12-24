@@ -270,17 +270,18 @@ def render_catalog_notes(manifest, repo, catalog_tag="catalog", sha=None):
         "",
         "## Utility Shortcuts",
         "",
-        "| Profile | Homescreen App | Version | Title ID | Installer ELF |",
-        "|---|---|---|---|---|",
+        "| Profile | Homescreen App | Version | Developer | Title ID | Installer ELF |",
+        "|---|---|---|---|---|---|",
     ])
     for p in util_entries:
         pid = p.get("id", "")
         name = p.get("app_name", "")
         ver = _fmt_ver(p.get("version"))
+        author = p.get("author", "") or "—"
         tid = p.get("title_id", "")
         elf = p.get("elf", "")
         url = p.get("url", "")
-        lines.append(f"| `{pid}` | {name} | `{ver}` | `{tid}` | [{elf}]({url}) |")
+        lines.append(f"| `{pid}` | {name} | `{ver}` | {author} | `{tid}` | [{elf}]({url}) |")
 
     lines.extend([
         "",

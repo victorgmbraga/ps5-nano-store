@@ -275,6 +275,8 @@ static int parse_profile_obj(JsonCursor *c,
             rc = parse_string(c, p->variant_of, sizeof(p->variant_of));
         } else if (strcmp(key, "app_name") == 0) {
             rc = parse_string(c, p->app_name, sizeof(p->app_name));
+        } else if (strcmp(key, "author") == 0) {
+            rc = parse_string(c, p->author, sizeof(p->author));
         } else if (strcmp(key, "title_id") == 0) {
             rc = parse_string(c, p->title_id, sizeof(p->title_id));
         } else if (strcmp(key, "port") == 0) {

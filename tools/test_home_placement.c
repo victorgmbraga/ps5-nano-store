@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     test_pure_helpers();
 
 #ifndef WKAL_HOME_PLACEMENT_NO_SQLITE
-    if (argc == 3) {
+    if (argc >= 3) {
         const char *app_db = argv[1];
         const char *info_db = argv[2];
 
@@ -98,6 +98,10 @@ int main(int argc, char **argv) {
         /* Second apply is a pure read-only no-op */
         int rc2 = wkal_home_placement_apply_paths(app_db, info_db, "WKKS00001", 138, 50);
         assert(rc2 == WKAL_HP_UNCHANGED);
+
+        if (argc >= 4) {
+            wkal_home_clear_query_cache_dir(argv[3]);
+        }
 
         printf("home_placement sqlite end-to-end tests passed.\n");
     }

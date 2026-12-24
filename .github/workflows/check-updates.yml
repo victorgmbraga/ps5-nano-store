@@ -2,62 +2,147 @@ name: Check Payload Updates
 
 on:
   schedule:
-    # Mondays at 12:00 UTC
-    - cron: '0 12 * * 1'
+    # Daily at 12:00 UTC
+    - cron: '0 12 * * *'
   workflow_dispatch:
+    inputs:
+      profile:
+        description: 'Optional single profile ID to check (leave empty for all utility profiles)'
+        type: string
+        required: false
+        default: ''
+      include_prereleases:
+        description: 'Also consider GitHub prereleases for stable profiles'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: auto-catalog-updates
+  cancel-in-progress: true
 
 permissions:
-  contents: read
-  issues: write
+  contents: write
+  pull-requests: write
 
 jobs:
-  check:
+  update-pr:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          submodules: recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Check pinned upstream payload releases
-        id: check
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache SQLite amalgamation
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/sqlite/sqlite3.c
+            build/deps/sqlite/sqlite3.h
+          key: sqlite-amalgamation-${{ hashFiles('tools/download_sqlite.sh') }}
+
+      - name: Check, verify, and apply upstream payload updates
+        id: apply
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_PROFILE: ${{ inputs.profile || '' }}
+          INPUT_INCLUDE_PRE: ${{ inputs.include_prereleases || false }}
         run: |
           set -euo pipefail
-          python3 tools/check_updates.py --json > updates.json
-          python3 tools/check_updates.py --markdown > updates.md
-          {
-            echo "## Upstream Payload Check"
-            echo ""
-            cat updates.md
-          } >> "$GITHUB_STEP_SUMMARY"
+          args=(--summary-out pr_body.md --json-out applied.json)
+          if [[ -n "$INPUT_PROFILE" ]]; then
+            args+=(--profile "$INPUT_PROFILE")
+          fi
+          if [[ "$INPUT_INCLUDE_PRE" == "true" ]]; then
+            args+=(--include-prereleases)
+          fi
 
-          has_updates="$(python3 -c 'import json; d=json.load(open("updates.json")); print("true" if any(r["update_available"] for r in d) else "false")')"
-          echo "has_updates=$has_updates" >> "$GITHUB_OUTPUT"
+          python3 tools/apply_updates.py "${args[@]}"
+          cat pr_body.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create or update tracking issue when updates are available
-        if: steps.check.outputs.has_updates == 'true'
+          applied_count="$(python3 -c 'import json; d=json.load(open("applied.json")); print(len(d["applied"]))')"
+          changed="false"
+          if [[ "$applied_count" -gt 0 ]] && [[ -n "$(git status --porcelain profiles/ README.md)" ]]; then
+            changed="true"
+          fi
+          echo "applied_count=$applied_count" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Run repository tests on updated profiles
+        if: steps.apply.outputs.changed == 'true'
+        run: make test
+
+      - name: Create or update automated Pull Request
+        if: steps.apply.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          title="Upstream payload update available"
-          {
-            echo "Newer upstream releases were detected for one or more pinned profiles under \`profiles/*.json\`:"
-            echo ""
-            cat updates.md
-            echo ""
-            echo "Run \`python3 tools/check_updates.py\` locally to see full SHA-256 hashes before updating pins."
-            echo "Updating a utility profile under \`profiles/*.json\` will automatically rebuild only that app in the rolling \`catalog\` release without creating a new Nano Store release."
-          } > issue_body.md
+          branch="auto/catalog-updates"
 
-          existing="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
-          if [[ -n "$existing" ]]; then
-            gh issue edit "$existing" --body-file issue_body.md
+          pr_title="$(python3 - <<'PY'
+import json
+d = json.load(open("applied.json"))
+items = d["applied"]
+if len(items) == 1:
+    it = items[0]
+    print(f"chore(catalog): update {it['app_name']} to {it['new_tag']}")
+elif len(items) <= 3:
+    names = ", ".join(f"{it['app_name']} {it['new_tag']}" for it in items)
+    print(f"chore(catalog): update {names}")
+else:
+    print(f"chore(catalog): update {len(items)} catalog apps")
+PY
+)"
+
+          commit_body="$(python3 - <<'PY'
+import json
+d = json.load(open("applied.json"))
+for it in d["applied"]:
+    print(f"- {it['profile']} ({it['app_name']}): {it['old_tag']} -> {it['new_tag']} ({it['sha256'][:16]})")
+PY
+)"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add profiles/ README.md
+          git commit -m "$pr_title" -m "$commit_body"
+          git push --force origin "$branch"
+
+          existing_pr="$(gh pr list --state open --head "$branch" --base main --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing_pr" ]]; then
+            gh pr edit "$existing_pr" --title "$pr_title" --body-file pr_body.md
+            echo "Updated existing PR #${existing_pr}"
           else
-            gh issue create --title "$title" --body-file issue_body.md
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "$pr_title" \
+              --body-file pr_body.md
+          fi
+
+      - name: Close stale automated PR when everything is up to date
+        if: steps.apply.outputs.changed == 'false' && (inputs.profile == '' || inputs.profile == null)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="auto/catalog-updates"
+          existing_pr="$(gh pr list --state open --head "$branch" --base main --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing_pr" ]]; then
+            gh pr close "$existing_pr" --delete-branch --comment "All catalog profiles on \`main\` are now up to date; closing automated update PR."
           fi

@@ -25,3 +25,8 @@ int manager_uninstall_title(const char *apps_root,
 
 /* Create directory hierarchy (like mkdir -p). Returns 0 on success. */
 int manager_mkdir_p(const char *path);
+
+/* Clear NPXS40002's fast-boot AsyncStorage query cache and reload the PS5
+ * HomeUI (NPXS40002) in place via SceShellUI without rebooting.
+ * Returns 0 if reloaded, -1 if unavailable or failed. */
+int manager_reload_homescreen(void);

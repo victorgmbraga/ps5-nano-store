@@ -73,4 +73,5 @@ int wkal_sh_decode_aot_call_slot(const uint8_t insn[5], uintptr_t slot_addr,
 
 #ifndef WKAL_SHELLUI_HIDE_HOST_TEST
 enum wkal_shellui_hide_status wkal_shellui_hide_apply(const char *title_id);
+enum wkal_shellui_hide_status wkal_shellui_reload_home(void);
 #endif

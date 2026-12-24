@@ -3,6 +3,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,9 +17,11 @@
 
 #include "app_suppress.h"
 #include "elfldr.h"
+#include "home_placement.h"
 #include "installer_support.h"
 #include "manager.h"
 #include "ps5_exec.h"
+#include "shellui_hide.h"
 
 extern int sceAppInstUtilInitialize(void);
 extern int sceAppInstUtilTerminate(void);
@@ -296,4 +299,21 @@ int manager_uninstall_title(const char *apps_root,
 
     installer_log("[WKMG] Uninstalled %s (sceAppInstUtil=0x%08X)\n", title_id, rc);
     return 0;
+}
+
+static pthread_mutex_t g_reload_lock = PTHREAD_MUTEX_INITIALIZER;
+
+int manager_reload_homescreen(void) {
+    pthread_mutex_lock(&g_reload_lock);
+    wkal_home_clear_query_cache();
+    enum wkal_shellui_hide_status st = wkal_shellui_reload_home();
+    pthread_mutex_unlock(&g_reload_lock);
+
+    if (st == WKAL_SH_APPLIED) {
+        installer_log("[WKMG] Reloaded PS5 HomeUI (NPXS40002) in place.\n");
+        return 0;
+    }
+    installer_log("[WKMG] HomeUI reload skipped/failed (status=%d); user can reboot.\n",
+                  (int)st);
+    return -1;
 }

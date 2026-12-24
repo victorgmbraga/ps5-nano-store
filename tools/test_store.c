@@ -107,6 +107,7 @@ static const char *VALID_STORE_MANIFEST =
         "\"id\":\"ftpsrv\","
         "\"variant_of\":\"\","
         "\"app_name\":\"FTP Server\","
+        "\"author\":\"John T\\u00f6rnblom\","
         "\"title_id\":\"WKFT00001\","
         "\"port\":18186,"
         "\"thread_name\":\"wkft.elf\","
@@ -154,12 +155,14 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
     assert(strcmp(out->jb_tag, "v8") == 0);
     assert(out->profile_count == 4);
     assert(strcmp(out->profiles[0].id, "nano-jb") == 0);
+    assert(out->profiles[0].author[0] == '\0');
     assert(strcmp(out->profiles[0].version, "8") == 0);
     assert(strcmp(out->profiles[0].repo, MANAGER_JB_REPO) == 0);
     assert(out->profiles[0].hide_after_launch == 1);
     assert(strcmp(out->profiles[1].id, "nano-store") == 0);
     assert(strcmp(out->profiles[1].title_id, "WKMG00001") == 0);
     assert(strcmp(out->profiles[2].title_id, "WKFT00001") == 0);
+    assert(strcmp(out->profiles[2].author, "John T\xc3\xb6rnblom") == 0);
     assert(strcmp(out->profiles[2].version, "1") == 0);
     assert(strcmp(out->profiles[2].repo, MANAGER_REPO) == 0);
 

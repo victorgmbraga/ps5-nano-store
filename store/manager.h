@@ -60,6 +60,7 @@ typedef struct {
     char id[48];
     char variant_of[48];
     char app_name[64];
+    char author[64];
     char title_id[16];
     int port;
     char thread_name[32];

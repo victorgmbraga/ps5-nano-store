@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Download, verify, and apply upstream payload updates to profiles/*.json and README.md.
+
+Intended for automated Pull Request workflows (.github/workflows/check-updates.yml)
+and local maintenance:
+  1. Queries GitHub Releases for checked-in utility profiles using tools/check_updates.py
+     (ignoring prereleases unless the profile is already pinned to one or
+     --include-prereleases is passed).
+  2. Downloads each updated release asset over HTTPS into a temporary directory,
+     computes its SHA-256 (cross-checking against GitHub's asset digest when
+     provided), and validates that the payload is a 64-bit little-endian x86_64
+     ELF binary (supporting bare .elf assets and .zip archives with archive_member).
+  3. Updates profiles/<id>.json and matching version labels in README.md, then
+     re-validates all profiles via tools/profile_config.py.
+  4. Optionally writes a Markdown PR description (--summary-out) and JSON report
+     (--json-out).
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import check_updates
+from profile_config import validate_all_profiles
+
+MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
+ELF_MAGIC = b"\x7fELF"
+ELFCLASS64 = 2
+ELFDATA2LSB = 1
+EM_X86_64 = 62
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def validate_ps5_elf(data, label="payload"):
+    """Verify minimal ELF64 little-endian x86_64 header sanity for a PS5 payload."""
+    if not isinstance(data, (bytes, bytearray)) or len(data) < 64:
+        raise ValueError(f"{label}: file too small to be an ELF ({len(data)} bytes)")
+    if len(data) > MAX_DOWNLOAD_BYTES:
+        raise ValueError(f"{label}: exceeds 32 MiB cap ({len(data)} bytes)")
+    if data[:4] != ELF_MAGIC:
+        raise ValueError(f"{label}: invalid ELF magic {bytes(data[:4])!r}")
+    if data[4] != ELFCLASS64:
+        raise ValueError(f"{label}: expected 64-bit ELF (EI_CLASS=2, got {data[4]})")
+    if data[5] != ELFDATA2LSB:
+        raise ValueError(f"{label}: expected little-endian ELF (EI_DATA=1, got {data[5]})")
+    e_machine = struct.unpack_from("<H", data, 18)[0]
+    if e_machine != EM_X86_64:
+        raise ValueError(f"{label}: expected x86_64 ELF (e_machine=62, got {e_machine})")
+
+
+def _download_asset(url, token=""):
+    if not url.startswith("https://github.com/"):
+        raise ValueError(f"Refusing non-GitHub HTTPS asset URL: {url}")
+    headers = {
+        "Accept": "application/octet-stream",
+        "User-Agent": "ps5-nano-store-update-bot",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    chunks = []
+    total = 0
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        while True:
+            chunk = resp.read(1 << 16)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_DOWNLOAD_BYTES:
+                raise ValueError(f"Asset exceeds {MAX_DOWNLOAD_BYTES} bytes limit")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def inspect_downloaded_asset(raw_bytes, asset_name, archive_member="", expected_digest=""):
+    """Verify downloaded asset bytes and return dict with sha256 (+ asset_sha256 for zips)."""
+    raw_sha = sha256_bytes(raw_bytes)
+    if expected_digest and raw_sha != expected_digest.lower():
+        raise ValueError(
+            f"{asset_name}: downloaded SHA-256 ({raw_sha}) does not match GitHub digest ({expected_digest})"
+        )
+
+    is_zip = asset_name.lower().endswith(".zip")
+    if is_zip:
+        if not archive_member:
+            raise ValueError(f"{asset_name}: .zip asset requires archive_member")
+        with tempfile.TemporaryFile() as tf:
+            tf.write(raw_bytes)
+            tf.seek(0)
+            with zipfile.ZipFile(tf, "r") as zf:
+                try:
+                    info = zf.getinfo(archive_member)
+                except KeyError as exc:
+                    raise ValueError(
+                        f"{asset_name}: archive_member {archive_member!r} not found in zip"
+                    ) from exc
+                if info.file_size > MAX_DOWNLOAD_BYTES:
+                    raise ValueError(f"{asset_name}: archive member exceeds 32 MiB limit")
+                elf_bytes = zf.read(info)
+        validate_ps5_elf(elf_bytes, label=f"{asset_name}:{archive_member}")
+        return {
+            "sha256": sha256_bytes(elf_bytes),
+            "asset_sha256": raw_sha,
+            "elf_size": len(elf_bytes),
+            "is_zip": True,
+        }
+
+    validate_ps5_elf(raw_bytes, label=asset_name)
+    return {
+        "sha256": raw_sha,
+        "asset_sha256": "",
+        "elf_size": len(raw_bytes),
+        "is_zip": False,
+    }
+
+
+def apply_payload_update_to_json(profile_path, payload_name, latest_tag, latest_asset, inspected):
+    """Update one payload block inside profiles/<id>.json cleanly in place."""
+    with open(profile_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    if "payload" in data and isinstance(data["payload"], dict):
+        targets = [data["payload"]]
+    elif "payloads" in data and isinstance(data["payloads"], list):
+        targets = [p for p in data["payloads"] if p.get("name") == payload_name]
+    else:
+        raise ValueError(f"{profile_path}: missing payload block")
+
+    if len(targets) != 1:
+        raise ValueError(f"{profile_path}: expected 1 matching payload {payload_name!r}, found {len(targets)}")
+
+    target = targets[0]
+    target["tag"] = latest_tag
+    target["asset"] = latest_asset
+    target["sha256"] = inspected["sha256"]
+    if inspected["is_zip"]:
+        target["asset_sha256"] = inspected["asset_sha256"]
+    else:
+        target.pop("asset_sha256", None)
+        target.pop("archive_member", None)
+
+    with open(profile_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def update_readme_version(readme_path, repo, old_tag, new_tag):
+    """Update the inline version tag next to a repo link in README.md if present."""
+    if not os.path.isfile(readme_path) or not repo or not old_tag or old_tag == new_tag:
+        return False
+    with open(readme_path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    pattern = re.compile(
+        r'(href="https://github\.com/' + re.escape(repo) + r'"[^>]*>[^<]*</a>[^<\n]*<code>)'
+        + re.escape(old_tag)
+        + r"(</code>)"
+    )
+    updated, count = pattern.subn(lambda m: m.group(1) + new_tag + m.group(2), text)
+    if count > 0 and updated != text:
+        with open(readme_path, "w", encoding="utf-8") as f:
+            f.write(updated)
+        return True
+    return False
+
+
+def format_pr_summary(applied, skipped_errors, up_to_date_count):
+    lines = [
+        "## Automated Upstream App Updates",
+        "",
+        "Detected newer upstream GitHub releases for pinned Nano Store catalog profiles. "
+        "Each binary was downloaded, verified as a valid 64-bit x86_64 ELF, and pinned by SHA-256.",
+        "",
+    ]
+
+    if applied:
+        lines.extend([
+            "| Profile | App | Upstream | Version | SHA-256 |",
+            "|---|---|---|---|---|",
+        ])
+        for item in applied:
+            repo_link = f"[{item['repo']}](https://github.com/{item['repo']})"
+            ver_link = (
+                f"`{item['old_tag']}` &rarr; [{item['new_tag']}]({item['release_url']})"
+                if item.get("release_url")
+                else f"`{item['old_tag']}` &rarr; `{item['new_tag']}`"
+            )
+            lines.append(
+                f"| `{item['profile']}` | {item['app_name']} | {repo_link} | {ver_link} | `{item['sha256'][:16]}...` |"
+            )
+        lines.extend([
+            "",
+            "> Merging this PR into `main` automatically triggers **Update App Catalog** (`.github/workflows/catalog.yml`) "
+            "to rebuild and publish **only** the updated app(s) in the rolling `catalog` release.",
+        ])
+    else:
+        lines.append("All checked utility profiles are already up to date.")
+
+    if skipped_errors:
+        lines.extend([
+            "",
+            "### Skipped / Verification Warnings",
+            "",
+        ])
+        for err in skipped_errors:
+            lines.append(f"- `{err['profile']}` ({err['repo']}): {err['error']}")
+
+    lines.extend([
+        "",
+        f"<sub>Checked {len(applied) + len(skipped_errors) + up_to_date_count} pinned GitHub payload(s): "
+        f"{len(applied)} updated, {up_to_date_count} up to date, {len(skipped_errors)} skipped.</sub>",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Verify and apply upstream GitHub release updates to profiles/*.json."
+    )
+    parser.add_argument("--profile", default="", help="Only update a specific profile ID.")
+    parser.add_argument("--dry-run", action="store_true", help="Check and verify without writing files.")
+    parser.add_argument(
+        "--include-prereleases",
+        action="store_true",
+        help="Also consider GitHub prereleases for stable profiles.",
+    )
+    parser.add_argument("--readme", default=os.path.join(ROOT, "README.md"), help="Path to README.md.")
+    parser.add_argument("--summary-out", default="", help="Write Markdown PR summary to path.")
+    parser.add_argument("--json-out", default="", help="Write JSON report to path.")
+    args = parser.parse_args(argv)
+
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    profiles = validate_all_profiles()
+    if args.profile:
+        profiles = [p for p in profiles if p["id"] == args.profile]
+        if not profiles:
+            raise SystemExit(f"Error: unknown profile {args.profile!r}")
+
+    release_cache = {}
+    applied = []
+    skipped_errors = []
+    up_to_date = 0
+
+    for profile in profiles:
+        if profile["id"] == "nano-store":
+            continue
+        for payload in profile["payloads"]:
+            if payload["source"] != "github":
+                continue
+            repo = payload["repo"]
+            label = (
+                f"{profile['id']}/{payload['name']}"
+                if len(profile["payloads"]) > 1
+                else profile["id"]
+            )
+            try:
+                if repo not in release_cache:
+                    release_cache[repo] = check_updates._fetch_releases(repo, token=token)
+                res = check_updates.compare_profile_release(
+                    profile,
+                    release_cache[repo],
+                    payload=payload,
+                    include_prereleases=args.include_prereleases,
+                )
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                skipped_errors.append({"profile": label, "repo": repo, "error": str(exc)})
+                continue
+
+            if not res["update_available"]:
+                if res["status"] == "up-to-date":
+                    up_to_date += 1
+                else:
+                    skipped_errors.append({"profile": label, "repo": repo, "error": res["status"]})
+                continue
+
+            try:
+                raw_bytes = _download_asset(res["download_url"], token=token)
+                inspected = inspect_downloaded_asset(
+                    raw_bytes,
+                    asset_name=res["latest_asset"],
+                    archive_member=str(payload.get("archive_member") or ""),
+                    expected_digest=res["latest_sha256"],
+                )
+                if inspected["sha256"].lower() == payload["sha256"].lower():
+                    up_to_date += 1
+                    continue
+
+                if not args.dry_run:
+                    apply_payload_update_to_json(
+                        profile["source_path"],
+                        payload_name=payload["name"],
+                        latest_tag=res["latest_tag"],
+                        latest_asset=res["latest_asset"],
+                        inspected=inspected,
+                    )
+                    update_readme_version(
+                        args.readme,
+                        repo=repo,
+                        old_tag=payload["tag"],
+                        new_tag=res["latest_tag"],
+                    )
+
+                applied.append({
+                    "profile": label,
+                    "profile_id": profile["id"],
+                    "app_name": profile["app_name"],
+                    "repo": repo,
+                    "old_tag": payload["tag"],
+                    "new_tag": res["latest_tag"],
+                    "old_asset": payload["asset"],
+                    "new_asset": res["latest_asset"],
+                    "sha256": inspected["sha256"],
+                    "asset_sha256": inspected["asset_sha256"],
+                    "elf_size": inspected["elf_size"],
+                    "release_url": res["release_url"],
+                })
+            except (urllib.error.URLError, TimeoutError, ValueError, zipfile.BadZipFile, OSError) as exc:
+                skipped_errors.append({"profile": label, "repo": repo, "error": str(exc)})
+
+    if applied and not args.dry_run:
+        validate_all_profiles()
+
+    summary_md = format_pr_summary(applied, skipped_errors, up_to_date)
+    if args.summary_out:
+        with open(args.summary_out, "w", encoding="utf-8") as f:
+            f.write(summary_md)
+
+    report = {
+        "applied": applied,
+        "skipped": skipped_errors,
+        "up_to_date": up_to_date,
+    }
+    if args.json_out:
+        with open(args.json_out, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+            f.write("\n")
+
+    if applied:
+        for item in applied:
+            mode = "[dry-run] " if args.dry_run else ""
+            print(
+                f"{mode}Updated {item['profile']} ({item['old_tag']} -> {item['new_tag']}, "
+                f"sha256={item['sha256'][:16]}...)"
+            )
+    else:
+        print(f"No profile updates applied ({up_to_date} up to date, {len(skipped_errors)} skipped).")
+
+    if skipped_errors:
+        for err in skipped_errors:
+            print(f"Warning: skipped {err['profile']} ({err['repo']}): {err['error']}", file=sys.stderr)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

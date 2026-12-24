@@ -355,19 +355,19 @@
       font-size: 13px;
     }
 
-    .section-tools .btn {
+    .section-tools .btn,
+    .catalog-tools .btn {
       margin-left: 8px;
     }
 
-    .grid-variants {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      grid-gap: 14px;
-      gap: 14px;
-    }
-
-    .grid-variants.single {
-      grid-template-columns: minmax(0, 560px);
+    .catalog-tools {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: flex-end;
+      justify-content: flex-end;
+      margin-bottom: 12px;
     }
 
     .grid-apps {
@@ -378,9 +378,6 @@
     }
 
     @media (max-width: 900px) {
-      .grid-variants {
-        grid-template-columns: 1fr;
-      }
       .shell {
         padding: 16px 14px 24px 14px;
       }
@@ -458,6 +455,13 @@
       font-weight: 700;
       color: var(--text);
       margin-right: 8px;
+    }
+
+    .card-author {
+      color: #7ec8ff;
+      font-size: 12px;
+      font-weight: 500;
+      margin-top: 1px;
     }
 
     .card-sub {
@@ -642,31 +646,10 @@
     </div>
 
     <main id="catalogView" class="hidden">
-      <section class="section" id="variantsSection">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title" id="variantsTitle">Nano JB (Games Tab &middot; WKKS00001)</h2>
-            <p class="section-desc" id="variantsDesc">
-              Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. Unified jailbreak shortcut (<code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code>, Games tab 1st slot, RAM-only auto-hide, auto DNS <code>127.0.0.1</code>).
-            </p>
-          </div>
-          <div class="section-tools" id="variantTools"></div>
-        </div>
-        <div class="grid-variants" id="variantsGrid"></div>
-      </section>
-
       <section class="section" id="appsSection">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title">Additional Shortcuts (Media Tab)</h2>
-            <p class="section-desc">
-              Independent offline homescreen apps. Each has its own Title ID and can be installed or uninstalled individually.
-            </p>
-          </div>
-          <div class="section-tools">
-            <button type="button" class="btn btn-subtle" id="btnSelectAll">Select All</button>
-            <button type="button" class="btn btn-subtle" id="btnClearSel">Clear Selection</button>
-          </div>
+        <div class="catalog-tools">
+          <button type="button" class="btn btn-subtle" id="btnSelectAll">Select All</button>
+          <button type="button" class="btn btn-subtle" id="btnClearSel">Clear Selection</button>
         </div>
         <div class="grid-apps" id="appsGrid"></div>
       </section>
@@ -712,9 +695,32 @@
       'kstuff-shadowmount-nanodns': 'Nano JB — kstuff-ng + ShadowMountPlus + nanoDNS'
     };
 
+    var DEFAULT_AUTHORS = {
+      'nano-jb': 'victorgmbraga',
+      'kstuff-ng': 'victorgmbraga',
+      'kstuff-shadowmount': 'victorgmbraga',
+      'kstuff-shadowmount-nanodns': 'victorgmbraga',
+      'nano-store': 'victorgmbraga',
+      'pswloader': 'mr-Native',
+      'ps5-linux': 'VivaLaVent',
+      'elfldr': 'John Törnblom',
+      'ftpsrv': 'John Törnblom',
+      'websrv': 'John Törnblom',
+      'ps5-smbd': 'Marice',
+      'web-file-manager': 'owendswang',
+      'ps5save': 'heni0xyz',
+      'pkg-manager': 'itsPLK',
+      'garlic-savemgr': 'earthonion',
+      'prefbar': 'X1NONs',
+      'cheatrunner': 'notmaj0r',
+      'ps5-app-dumper': 'EchoStretch',
+      'ps4mount': 'gasb07',
+      'disk-space-analyzer': 'igorwojda',
+      'date-time-sync': 'kerrdec97'
+    };
+
     var state = {
       status: null,
-      selectedVariant: null,
       selectedApps: {},
       confirmUninstallTid: null,
       dismissedJobSummary: '',
@@ -794,6 +800,18 @@
       return p.app_name || p.id;
     }
 
+    function authorName(p) {
+      if (p && p.author) {
+        var explicit = String(p.author).trim();
+        if (explicit) return explicit;
+      }
+      if (p && DEFAULT_AUTHORS[p.id]) return DEFAULT_AUTHORS[p.id];
+      if (p && p.repo && p.repo.indexOf('/') !== -1) {
+        return p.repo.split('/')[0];
+      }
+      return '';
+    }
+
     function apiPost(path, payload) {
       if (isDemo) {
         return Promise.resolve({ ok: true, data: { ok: true, message: 'Demo mode action simulated.' } });
@@ -819,13 +837,10 @@
 
     function getSelectedIds() {
       var ids = [];
-      if (state.selectedVariant) {
-        ids.push(state.selectedVariant);
-      }
-      var keys = Object.keys(state.selectedApps);
-      for (var i = 0; i < keys.length; i++) {
-        if (state.selectedApps[keys[i]]) {
-          ids.push(keys[i]);
+      var profiles = getProfiles();
+      for (var i = 0; i < profiles.length; i++) {
+        if (state.selectedApps[profiles[i].id]) {
+          ids.push(profiles[i].id);
         }
       }
       return ids;
@@ -835,7 +850,15 @@
       return (state.status && state.status.profiles) ? state.status.profiles : [];
     }
 
-    function isVariantProfile(p) {
+    function findProfileById(id) {
+      var profiles = getProfiles();
+      for (var i = 0; i < profiles.length; i++) {
+        if (profiles[i].id === id) return profiles[i];
+      }
+      return null;
+    }
+
+    function isJbProfile(p) {
       return p.id === 'nano-jb' || p.id === 'kstuff-ng' ||
              p.variant_of === 'kstuff-ng' || p.title_id === 'WKKS00001';
     }
@@ -955,9 +978,7 @@
         var pct = 0;
         if (job.bytes_total > 0) {
           pct = Math.min(100, Math.round((job.bytes_done * 100) / job.bytes_total));
-        } else if (job.stage === 'verifying') {
-          pct = 100;
-        } else if (job.stage === 'installing') {
+        } else if (job.stage === 'verifying' || job.stage === 'installing' || job.stage === 'reloading') {
           pct = 100;
         }
         var stageLabel = job.stage === 'downloading'
@@ -966,7 +987,9 @@
             ? 'Verifying SHA-256 checksum...'
             : (job.stage === 'installing'
               ? 'Installing shortcut (the PS5 browser will reopen automatically)...'
-              : 'Preparing batch operation...'));
+              : (job.stage === 'reloading'
+                ? 'Reloading PS5 home screen...'
+                : 'Preparing batch operation...')));
 
         jobEl.className = 'banner info';
         jobEl.innerHTML =
@@ -1049,9 +1072,10 @@
       var checkMark = selected ? (isRadio ? '&#9679;' : '&#10003;') : '';
       var sizeTxt = formatSize(p.size);
       var showUninstall = p.installed;
+      var author = authorName(p);
 
       return (
-        '<div class="' + cls + '" data-profile="' + escapeHtml(p.id) + '" data-radio="' + (isRadio ? '1' : '0') + '">' +
+        '<div class="' + cls + '" data-profile="' + escapeHtml(p.id) + '">' +
           '<div class="card-top">' +
             '<img class="app-icon" src="' + iconUri(p.id) + '" alt="" />' +
             '<div class="card-main">' +
@@ -1059,6 +1083,7 @@
                 '<div class="card-name">' + escapeHtml(displayName(p)) + '</div>' +
                 '<div class="selector' + (isRadio ? ' radio' : '') + '">' + checkMark + '</div>' +
               '</div>' +
+              (author ? '<div class="card-author">by ' + escapeHtml(author) + '</div>' : '') +
               '<div class="card-sub">' + escapeHtml(p.summary || '') + '</div>' +
             '</div>' +
           '</div>' +
@@ -1082,13 +1107,20 @@
           }
           if (isBusy()) return;
           var id = this.getAttribute('data-profile');
-          var isJbCard = this.closest && this.closest('#variantsGrid') !== null;
-          var radio = isJbCard || this.getAttribute('data-radio') === '1';
+          var prof = findProfileById(id);
           state.confirmUninstallTid = null;
-          if (radio) {
-            state.selectedVariant = (state.selectedVariant === id) ? null : id;
+          if (state.selectedApps[id]) {
+            delete state.selectedApps[id];
           } else {
-            state.selectedApps[id] = !state.selectedApps[id];
+            if (prof && prof.title_id) {
+              var all = getProfiles();
+              for (var k = 0; k < all.length; k++) {
+                if (all[k].title_id === prof.title_id) {
+                  delete state.selectedApps[all[k].id];
+                }
+              }
+            }
+            state.selectedApps[id] = true;
           }
           renderCatalog();
           renderActionBar();
@@ -1134,50 +1166,21 @@
       catalogView.classList.remove('hidden');
 
       var profiles = getProfiles();
-      var variants = [];
-      var apps = [];
-      for (var i = 0; i < profiles.length; i++) {
-        if (isVariantProfile(profiles[i])) variants.push(profiles[i]);
-        else apps.push(profiles[i]);
-      }
-
-      var varSec = document.getElementById('variantsSection');
-      var varGrid = document.getElementById('variantsGrid');
-      var varTitle = document.getElementById('variantsTitle');
-      var varDesc = document.getElementById('variantsDesc');
-      if (variants.length > 0) {
-        var multiVariant = variants.length > 1;
-        varSec.classList.remove('hidden');
-        varGrid.className = multiVariant ? 'grid-variants' : 'grid-variants single';
-        if (varTitle) {
-          varTitle.innerHTML = multiVariant
-            ? 'Nano JB Variant (Games Tab &middot; WKKS00001)'
-            : 'Nano JB (Games Tab &middot; WKKS00001)';
-        }
-        if (varDesc) {
-          varDesc.innerHTML = multiVariant
-            ? 'Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. All variants install as <strong>Nano JB</strong> (<code>WKKS00001</code>, Games tab 1st slot, RAM-only auto-hide). Pick one to install or switch, or leave unselected.'
-            : 'Sourced directly from <code>victorgmbraga/ps5-nano-jb</code>. Unified jailbreak shortcut (<code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code>, Games tab 1st slot, RAM-only auto-hide, auto DNS <code>127.0.0.1</code>).';
-        }
-        var varHtml = [];
-        for (var v = 0; v < variants.length; v++) {
-          var vp = variants[v];
-          varHtml.push(buildCardHtml(vp, multiVariant, state.selectedVariant === vp.id, s.jb_version || s.release_version));
-        }
-        varGrid.innerHTML = varHtml.join('');
-        bindCardInteractions(varGrid);
-      } else {
-        varSec.classList.add('hidden');
-      }
-
       var appsSec = document.getElementById('appsSection');
       var appsGrid = document.getElementById('appsGrid');
-      if (apps.length > 0) {
+      if (profiles.length > 0) {
         appsSec.classList.remove('hidden');
+        var tidCounts = {};
+        for (var c = 0; c < profiles.length; c++) {
+          var tid = profiles[c].title_id || '';
+          tidCounts[tid] = (tidCounts[tid] || 0) + 1;
+        }
         var appHtml = [];
-        for (var a = 0; a < apps.length; a++) {
-          var ap = apps[a];
-          appHtml.push(buildCardHtml(ap, false, !!state.selectedApps[ap.id], s.release_version));
+        for (var i = 0; i < profiles.length; i++) {
+          var p = profiles[i];
+          var isRadio = !!(p.title_id && tidCounts[p.title_id] > 1);
+          var fallbackVer = isJbProfile(p) ? (s.jb_version || s.release_version) : s.release_version;
+          appHtml.push(buildCardHtml(p, isRadio, !!state.selectedApps[p.id], fallbackVer));
         }
         appsGrid.innerHTML = appHtml.join('');
         bindCardInteractions(appsGrid);
@@ -1289,8 +1292,7 @@
     function fetchStatus() {
       if (isDemo) {
         state.status = buildDemoStatus();
-        state.selectedVariant = 'nano-jb';
-        state.selectedApps = { 'ftpsrv': true, 'web-file-manager': true };
+        state.selectedApps = { 'nano-jb': true, 'elfldr': true };
         renderAll();
         return;
       }
@@ -1338,7 +1340,6 @@
         if (!res.ok) {
           showFlash('error', (res.data && res.data.error) || 'Failed to start installation.');
         } else {
-          state.selectedVariant = null;
           state.selectedApps = {};
           showFlash('info', 'Starting batch installation...');
         }
@@ -1383,6 +1384,8 @@
         state.busyRequest = false;
         if (!res.ok) {
           showFlash('error', (res.data && res.data.error) || 'Uninstall failed for ' + tid);
+        } else if (res.data && res.data.reloaded) {
+          showFlash('success', 'Uninstalled ' + tid + '. Home screen reloaded.');
         } else {
           showFlash('success', 'Uninstalled ' + tid + '. Reboot PS5 if the icon stays cached on the homescreen.');
         }
@@ -1420,11 +1423,11 @@
         installed_count: 4,
         updates_count: 2,
         profiles: [
-          { id: 'nano-jb', variant_of: '', app_name: 'Nano JB', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1, installs Nano Store)', release_version: '8', release_tag: 'v8', repo: 'victorgmbraga/ps5-nano-jb', size: 5125000, installed: true, title_installed: true, legacy: false, installed_version: '7', update_available: true },
-          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v3)', release_version: '3', release_tag: 'v3', repo: 'victorgmbraga/ps5-nano-store', size: 1865000, installed: true, title_installed: true, legacy: false, installed_version: '3', update_available: false },
-          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4-PRE3.1', release_version: '1.4-PRE3.1', release_tag: 'v1.4-PRE3.1', repo: 'victorgmbraga/ps5-nano-store', size: 4519000, installed: true, title_installed: true, legacy: false, installed_version: '1.4-PRE3.1', update_available: false },
-          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '3.5.14', release_tag: 'v3.5.14', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
-          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '0.28', release_tag: 'v0.28', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: false, installed_version: '0.28', update_available: false }
+          { id: 'nano-jb', variant_of: '', app_name: 'Nano JB', author: 'victorgmbraga', title_id: 'WKKS00001', port: 18182, placement: 'games', hide_after_launch: true, summary: 'kstuff-ng v1.05 + ShadowMountPlus 1.7beta13 + nanoDNS 0.4 (auto DNS 127.0.0.1, installs Nano Store)', release_version: '8', release_tag: 'v8', repo: 'victorgmbraga/ps5-nano-jb', size: 5125000, installed: true, title_installed: true, legacy: false, installed_version: '7', update_available: true },
+          { id: 'nano-store', variant_of: '', app_name: 'Nano Store', author: 'victorgmbraga', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Online app store, installer & updater (v3)', release_version: '3', release_tag: 'v3', repo: 'victorgmbraga/ps5-nano-store', size: 1865000, installed: true, title_installed: true, legacy: false, installed_version: '3', update_available: false },
+          { id: 'pswloader', variant_of: '', app_name: 'PSWloader', author: 'mr-Native', title_id: 'WKPW00001', port: 18183, placement: 'media', hide_after_launch: false, summary: 'PSWloader v1.4.1', release_version: '1.4.1', release_tag: 'v1.4.1', repo: 'victorgmbraga/ps5-nano-store', size: 4519000, installed: true, title_installed: true, legacy: false, installed_version: '1.4.1', update_available: false },
+          { id: 'ps5-linux', variant_of: '', app_name: 'PS5 Linux', author: 'VivaLaVent', title_id: 'WKLN00001', port: 18184, placement: 'media', hide_after_launch: false, summary: 'PS5 Linux v3.5.14', release_version: '3.5.14', release_tag: 'v3.5.14', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: true, installed_version: '', update_available: true },
+          { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', author: 'John Törnblom', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr v0.28', release_version: '0.28', release_tag: 'v0.28', repo: 'victorgmbraga/ps5-nano-store', size: 1275000, installed: true, title_installed: true, legacy: false, installed_version: '0.28', update_available: false }
         ],
         local_installed: [],
         job: { running: false, action: '', stage: '', total: 0, completed: 0, failed: 0, current_index: 0, current_id: '', current_name: '', bytes_done: 0, bytes_total: 0, summary: '', results: [] }
@@ -1440,9 +1443,14 @@
     document.getElementById('btnSelectAll').onclick = function () {
       if (isBusy()) return;
       var profiles = getProfiles();
+      var seenTids = {};
+      state.selectedApps = {};
       for (var i = 0; i < profiles.length; i++) {
-        if (!isVariantProfile(profiles[i])) {
-          state.selectedApps[profiles[i].id] = true;
+        var p = profiles[i];
+        var tid = p.title_id || p.id;
+        if (!seenTids[tid]) {
+          seenTids[tid] = true;
+          state.selectedApps[p.id] = true;
         }
       }
       renderCatalog();
@@ -1450,7 +1458,6 @@
     };
     document.getElementById('btnClearSel').onclick = function () {
       if (isBusy()) return;
-      state.selectedVariant = null;
       state.selectedApps = {};
       renderCatalog();
       renderActionBar();
