@@ -128,10 +128,16 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
 `store/` implements the on-console app store, batch updater, and uninstaller
 (`nano-store_v*.elf`):
 
-1. **Loopback UI (`127.0.0.1:18199`):** `store/http_server.c` serves the
-   self-contained `frontend/store/index.html` UI (with local SVG icons embedded
-   as data URIs plus dynamic catalog icon loading via `GET /api/icons`) and
-   exposes `GET /api/status` plus hardened `POST` + `X-WKALI-Request: 1` +
+1. **Fullscreen Loopback UI (`127.0.0.1:18199`):** On startup, `store/main.c`
+   invokes `manager_enable_browser_fullscreen()` (`store/ps5_exec.c`), which
+   inflates the pinned `owendswang/ps5-web-browser-fullscreen` helper
+   (`assets_browser_fullscreen.h`) via `puff()` and runs it in a child process
+   (best-effort, RAM-only 1920×1080 browser layout patch) before launching
+   `http://127.0.0.1:18199/`. `store/http_server.c` serves the full-width,
+   self-contained `frontend/store/index.html` UI (sorting installed apps ahead
+   of not-installed ones, with local SVG icons embedded as data URIs plus
+   dynamic catalog icon loading via `GET /api/icons`) and exposes
+   `GET /api/status` plus hardened `POST` + `X-WKALI-Request: 1` +
    origin-checked action endpoints (`/api/refresh`, `/api/install`,
    `/api/update-all`, `/api/uninstall`, `/api/exit`).
 2. **Federated Decoupled Catalog & Verified HTTPS:** `store/http_server.c`

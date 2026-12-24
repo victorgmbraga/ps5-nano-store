@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -45,7 +46,7 @@ def resolve_icon_map():
     return merged
 
 
-def emit_header(path, symbol, data):
+def emit_header(path, symbol, data, extra_defs=None):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write("#pragma once\n")
@@ -58,6 +59,13 @@ def emit_header(path, symbol, data):
         f.write("    0x00\n")
         f.write("};\n")
         f.write(f"static const size_t {symbol}_size = {len(data)}u;\n")
+        for name, value in (extra_defs or []):
+            f.write(f"static const size_t {name} = {value}u;\n")
+
+
+def raw_deflate(data):
+    comp = zlib.compressobj(level=9, method=zlib.DEFLATED, wbits=-15)
+    return comp.compress(data) + comp.flush()
 
 
 def build_inlined_html(template_path):
@@ -92,6 +100,8 @@ def main(argv=None):
     parser.add_argument("--html-out", required=True, help="Output assets_index_html.h")
     parser.add_argument("--ca-in", default=None, help="Input ca-bundle.crt")
     parser.add_argument("--ca-out", default=None, help="Output assets_cacert_pem.h")
+    parser.add_argument("--fs-elf", default=None, help="Input web-browser-fullscreen ELF")
+    parser.add_argument("--fs-out", default=None, help="Output assets_browser_fullscreen.h")
     args = parser.parse_args(argv)
 
     html_bytes = build_inlined_html(args.html_in)
@@ -103,6 +113,22 @@ def main(argv=None):
             ca_bytes = f.read()
         emit_header(args.ca_out, "assets_cacert_pem", ca_bytes)
         print(f"Generated {args.ca_out} ({len(ca_bytes)} bytes)")
+
+    if args.fs_elf and args.fs_out:
+        with open(args.fs_elf, "rb") as f:
+            raw_elf = f.read()
+        if not raw_elf or raw_elf[:4] != b"\x7fELF":
+            raise SystemExit(f"Error: {args.fs_elf} is not a valid ELF file")
+        compressed = raw_deflate(raw_elf)
+        emit_header(
+            args.fs_out,
+            "assets_browser_fullscreen_z",
+            compressed,
+            extra_defs=[("assets_browser_fullscreen_raw_size", len(raw_elf))],
+        )
+        print(
+            f"Generated {args.fs_out} ({len(compressed)} bytes deflated from {len(raw_elf)} bytes)"
+        )
     return 0
 
 

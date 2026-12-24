@@ -43,9 +43,10 @@
     }
 
     .shell {
-      max-width: 1240px;
+      width: 100%;
+      max-width: none;
       margin: 0 auto;
-      padding: 24px 28px 30px 28px;
+      padding: 20px 28px 28px 28px;
     }
 
     /* Header */
@@ -372,7 +373,7 @@
 
     .grid-apps {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
       grid-gap: 14px;
       gap: 14px;
     }
@@ -1154,6 +1155,19 @@
       }
     }
 
+    function sortProfilesForDisplay(profiles) {
+      var installed = [];
+      var available = [];
+      for (var i = 0; i < profiles.length; i++) {
+        if (profiles[i] && profiles[i].installed) {
+          installed.push(profiles[i]);
+        } else {
+          available.push(profiles[i]);
+        }
+      }
+      return installed.concat(available);
+    }
+
     function renderCatalog() {
       var s = state.status;
       var loadingBox = document.getElementById('loadingBox');
@@ -1174,7 +1188,7 @@
       loadingBox.classList.add('hidden');
       catalogView.classList.remove('hidden');
 
-      var profiles = getProfiles();
+      var profiles = sortProfilesForDisplay(getProfiles());
       var appsSec = document.getElementById('appsSection');
       var appsGrid = document.getElementById('appsGrid');
       if (profiles.length > 0) {

@@ -16,8 +16,10 @@
 #include <ps5/kernel.h>
 
 #include "app_suppress.h"
+#include "assets_browser_fullscreen.h"
 #include "elfldr.h"
 #include "home_placement.h"
+#include "inflate.h"
 #include "installer_support.h"
 #include "manager.h"
 #include "ps5_exec.h"
@@ -352,4 +354,74 @@ int manager_reload_homescreen(void) {
     installer_log("[WKMG] HomeUI reload skipped/failed (status=%d); user can reboot.\n",
                   (int)st);
     return -1;
+}
+
+int manager_enable_browser_fullscreen(void) {
+    if (assets_browser_fullscreen_z_size == 0 || assets_browser_fullscreen_raw_size == 0) {
+        return -1;
+    }
+
+    uint8_t *elf_buf = (uint8_t *)malloc(assets_browser_fullscreen_raw_size);
+    if (!elf_buf) {
+        installer_log("[WKMG] Browser fullscreen skipped: out of memory\n");
+        return -1;
+    }
+
+    unsigned long dest_len = (unsigned long)assets_browser_fullscreen_raw_size;
+    unsigned long src_len = (unsigned long)assets_browser_fullscreen_z_size;
+    int prc = puff(elf_buf, &dest_len, assets_browser_fullscreen_z, &src_len);
+    if (prc != 0 || dest_len != (unsigned long)assets_browser_fullscreen_raw_size) {
+        free(elf_buf);
+        installer_log("[WKMG] Browser fullscreen inflate failed (rc=%d)\n", prc);
+        return -1;
+    }
+
+    if (elfldr_sanity_check(elf_buf, assets_browser_fullscreen_raw_size) != 0) {
+        free(elf_buf);
+        installer_log("[WKMG] Browser fullscreen ELF sanity check failed\n");
+        return -1;
+    }
+
+    const char *tname = "wkfs.elf";
+    char *const argv[] = {(char *)tname, 0};
+    signal(SIGCHLD, SIG_DFL);
+    pid_t child = elfldr_spawn(-1, argv, elf_buf, assets_browser_fullscreen_raw_size);
+    free(elf_buf);
+
+    if (child <= 0) {
+        installer_log("[WKMG] Browser fullscreen spawn failed\n");
+        return -1;
+    }
+
+    const unsigned int max_ticks = 20u * 5u; /* 20s max wait (200ms ticks) */
+    int exited = 0;
+    int exit_ok = 0;
+    for (unsigned int tick = 0; tick < max_ticks; tick++) {
+        int status = 0;
+        pid_t w = waitpid(child, &status, WNOHANG);
+        if (w == child) {
+            exited = 1;
+            exit_ok = (WIFEXITED(status) && WEXITSTATUS(status) == 0);
+            break;
+        }
+        if (w < 0 && errno == ECHILD) {
+            if ((kill(child, 0) != 0 && errno == ESRCH) &&
+                elfldr_find_pid(tname) <= 0) {
+                exited = 1;
+                exit_ok = 1;
+                break;
+            }
+        }
+        usleep(200000);
+    }
+
+    if (!exited) {
+        (void)kill(child, SIGKILL);
+        (void)waitpid(child, NULL, WNOHANG);
+        installer_log("[WKMG] Browser fullscreen helper timed out; continuing in normal window.\n");
+        return -1;
+    }
+
+    installer_log("[WKMG] Browser fullscreen helper exited (ok=%d).\n", exit_ok);
+    return exit_ok ? 0 : -1;
 }

@@ -162,6 +162,8 @@ $(ELF): registry icons $(EXTRA_ELF_OBJS) $(SRCS) $(wildcard include/*.h) $(wildc
 STORE_BUILD := build/store
 STORE_HTML_H := $(STORE_BUILD)/assets_index_html.h
 STORE_CA_H := $(STORE_BUILD)/assets_cacert_pem.h
+STORE_FS_ELF := build/deps/browser-fullscreen/web-browser-fullscreen-v0.1b.elf
+STORE_FS_H := $(STORE_BUILD)/assets_browser_fullscreen.h
 STORE_CA_BUNDLE ?= $(TARGET)/etc/ca-bundle.crt
 STORE_STUB_CC := $(if $(wildcard $(SDK)/bin/clang),$(SDK)/bin/clang,clang)
 STORE_STUB_LD := $(if $(wildcard $(SDK)/bin/ld.lld),$(SDK)/bin/ld.lld,ld.lld)
@@ -218,18 +220,24 @@ $(STORE_STUB_HOOKS_O): launcher/shellui_hide_hooks.c include/shellui_hide_shared
 $(STORE_STUB_BIN): $(STORE_STUB_BOOT_O) $(STORE_STUB_HOOKS_O) launcher/shellui_hide.ld
 	$(STORE_STUB_LD) --no-relax --oformat=binary -T launcher/shellui_hide.ld -o $@ $(STORE_STUB_BOOT_O) $(STORE_STUB_HOOKS_O)
 
-$(STORE_HTML_H) $(STORE_CA_H): frontend/store/index.html $(wildcard assets/*.svg) tools/gen_store_assets.py $(STORE_CA_BUNDLE)
+$(STORE_FS_ELF): tools/download_browser_fullscreen.sh
+	./tools/download_browser_fullscreen.sh
+	@test -s $(STORE_FS_ELF)
+
+$(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H): frontend/store/index.html $(wildcard assets/*.svg) tools/gen_store_assets.py $(STORE_CA_BUNDLE) $(STORE_FS_ELF)
 	@mkdir -p $(STORE_BUILD)
 	$(PYTHON) tools/gen_store_assets.py \
 	    --html-in frontend/store/index.html \
 	    --html-out $(STORE_HTML_H) \
 	    --ca-in $(STORE_CA_BUNDLE) \
-	    --ca-out $(STORE_CA_H)
+	    --ca-out $(STORE_CA_H) \
+	    --fs-elf $(STORE_FS_ELF) \
+	    --fs-out $(STORE_FS_H)
 
 store: $(STORE_ELF)
 manager: store
 
-$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/app_suppress.h include/browser_close.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
+$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/app_suppress.h include/browser_close.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
 	$(CC) $(STORE_CFLAGS) $(STORE_LDFLAGS) -o $@ $(STORE_SRCS) $(SQLITE_OBJ) $(STORE_LIBS)
 	$(STRIP) $@
 

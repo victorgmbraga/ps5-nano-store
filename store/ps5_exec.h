@@ -40,3 +40,8 @@ int manager_mkdir_p(const char *path);
  * HomeUI (NPXS40002) in place via SceShellUI without rebooting.
  * Returns 0 if reloaded, -1 if unavailable or failed. */
 int manager_reload_homescreen(void);
+
+/* Apply the RAM-only PS5 web browser fullscreen patch (1920x1080) by inflating
+ * and running the embedded web-browser-fullscreen helper in a child process.
+ * Best-effort and non-fatal: returns 0 if applied, -1 otherwise. */
+int manager_enable_browser_fullscreen(void);

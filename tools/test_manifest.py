@@ -433,6 +433,10 @@ def test_store_assets_and_ui_js():
         "Store UI must render developer credits on app cards",
     )
     require(
+        "max-width: none;" in html_text and "sortProfilesForDisplay" in html_text,
+        "Store UI must use full-width layout and sort installed apps first",
+    )
+    require(
         "/api/install" in html_text
         and "/api/update-all" in html_text
         and "/api/uninstall" in html_text
@@ -440,7 +444,7 @@ def test_store_assets_and_ui_js():
         "Store UI missing expected API routes",
     )
 
-    # Syntax-check the inline <script> block with Node.js.
+    # Syntax-check the inline <script> block and verify sortProfilesForDisplay behavior with Node.js.
     m = re.search(r"<script>([\s\S]*?)</script>", html_text)
     require(m is not None, "missing <script> tag in Store index.html")
     with tempfile.TemporaryDirectory() as tmp:
@@ -450,25 +454,52 @@ def test_store_assets_and_ui_js():
         proc = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
         require(proc.returncode == 0, f"Store UI JS syntax error:\n{proc.stderr}")
 
+        sort_m = re.search(r"(function sortProfilesForDisplay\([\s\S]*?\n    \})", m.group(1))
+        require(sort_m is not None, "missing sortProfilesForDisplay function in Store UI")
+        sort_test_js = (
+            sort_m.group(1)
+            + "\nconst out = sortProfilesForDisplay(["
+              "{id:'a',installed:false},{id:'b',installed:true},{id:'c',installed:false},{id:'d',installed:true}"
+              "]).map(x => x.id).join(',');"
+              "if (out !== 'b,d,a,c') { throw new Error('bad order: ' + out); }\n"
+        )
+        sort_proc = subprocess.run(["node", "-e", sort_test_js], capture_output=True, text=True)
+        require(sort_proc.returncode == 0, f"sortProfilesForDisplay test failed:\n{sort_proc.stderr}")
+
         ca_in = os.path.join(tmp, "ca.crt")
         with open(ca_in, "w", encoding="utf-8") as f:
             f.write("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n")
+        fs_in = os.path.join(tmp, "fs.elf")
+        fs_payload = b"\x7fELF" + (b"FULLSCREEN-ELF-TEST" * 128)
+        with open(fs_in, "wb") as f:
+            f.write(fs_payload)
         html_out = os.path.join(tmp, "assets_index_html.h")
         ca_out = os.path.join(tmp, "assets_cacert_pem.h")
+        fs_out = os.path.join(tmp, "assets_browser_fullscreen.h")
         rc = assets_main([
             "--html-in", html_in,
             "--html-out", html_out,
             "--ca-in", ca_in,
             "--ca-out", ca_out,
+            "--fs-elf", fs_in,
+            "--fs-out", fs_out,
         ])
         require(rc == 0, "assets_main returned non-zero")
-        require(os.path.isfile(html_out) and os.path.isfile(ca_out), "asset headers missing")
+        require(os.path.isfile(html_out) and os.path.isfile(ca_out) and os.path.isfile(fs_out), "asset headers missing")
         with open(html_out, "r", encoding="utf-8") as f:
             h_txt = f.read()
         require("assets_index_html[]" in h_txt and "assets_index_html_size" in h_txt, "bad html header")
         with open(ca_out, "r", encoding="utf-8") as f:
             c_txt = f.read()
         require("assets_cacert_pem[]" in c_txt and "assets_cacert_pem_size" in c_txt, "bad ca header")
+        with open(fs_out, "r", encoding="utf-8") as f:
+            f_txt = f.read()
+        require(
+            "assets_browser_fullscreen_z[]" in f_txt
+            and "assets_browser_fullscreen_z_size" in f_txt
+            and f"assets_browser_fullscreen_raw_size = {len(fs_payload)}u;" in f_txt,
+            "bad browser fullscreen header",
+        )
 
     icons_cat = build_icons_catalog()
     require(icons_cat["schema"] == 1 and len(icons_cat["icons"]) >= 10, "unexpected icons catalog size")

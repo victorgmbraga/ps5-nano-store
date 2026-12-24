@@ -22,6 +22,7 @@ Build profiles under `profiles/*.json` download pinned, unmodified upstream ELF 
 | **Mozilla CA certificate bundle** (`cacert.pem`, embedded in Nano Store) | [curl.se/ca/cacert.pem](https://curl.se/docs/caextract.html) | `MPL-2.0` | Root CA store extracted from Mozilla NSS for verifying GitHub HTTPS certificates |
 | **ps5-payload-manager** (reference) | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) | `GPL-3.0` | Reference for PS5 `libcurl` + `mbedTLS` cross-compilation and `sceNetCtlGetInfo` DNS fallback |
 | **puff** (`inflate.c` / `inflate.h`, via `ps5-webkit-remote-loader`) | Mark Adler (`zlib` contrib) | `zlib` | `Copyright (C) 2002-2013 Mark Adler` — raw-DEFLATE decompression used by launcher payload inflation and `store/zip_extract.c` |
+| **ps5-web-browser-fullscreen** (`v0.1b`, embedded compressed in Nano Store) | [owendswang/ps5-web-browser-fullscreen](https://github.com/owendswang/ps5-web-browser-fullscreen) | `GPL-3.0-or-later` | RAM-only 1920×1080 PS5 web browser fullscreen helper spawned in a separate process by `nano-store_v*.elf` on startup (includes MIT-licensed Hermes opcode metadata) |
 
 ## Embedded Profile Payloads (Downloaded at Build Time)
 

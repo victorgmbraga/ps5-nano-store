@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **Maximized fullscreen Store UI & installed-first ordering:** Embedded `owendswang/ps5-web-browser-fullscreen` (`v0.1b`, raw-DEFLATE compressed and SHA-256 verified at build time) inside `nano-store_v*.elf` and executed it best-effort on startup before opening the PS5 browser so **Nano Store** launches maximized (`1920×1080`), expanded `.shell` in `frontend/store/index.html` to full viewport width, and stably sorted installed apps before non-installed apps in the catalog grid.
+
+## v6
+
 * **Native PS5 homebrew ZIP package support & ProsperoStore (`PPSA99000`):** Extended `profiles/*.json`, `manifest.json` (via a backward-compatible top-level `packages` array so older Store clients continue working seamlessly), `tools/catalog_plan.py`, `tools/check_updates.py`, `tools/apply_updates.py`, and **Nano Store** (`store/zip_extract.c`, `store/manifest_parse.c`, `store/installed_scan.c`, `store/http_server.c`, `store/ps5_exec.c`) to install, update, and uninstall native PS5 homebrew archives directly into `/data/homebrew/<TITLE_ID>` (`0777`, atomic staging swap, CRC-32 + SHA-256 verification, no browser restart needed). Added **ProsperoStore** (`prosperostore`, `darkxex/ProsperoStore` `v1.000.124`, `PPSA99000`) with a custom SVG icon (`assets/prosperostore-icon.svg`).
 
 ## v5

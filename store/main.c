@@ -100,6 +100,13 @@ int main(void) {
         return 1;
     }
 
+    /* Best-effort RAM-only browser fullscreen patch (1920x1080) so Nano Store
+     * opens maximized on the PS5; falls back silently to the normal window. */
+    if (manager_enable_browser_fullscreen() == 0) {
+        (void)wkal_wait_browser_closed(4000u);
+        usleep(250000);
+    }
+
     char url[128];
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/", MANAGER_PORT);
     (void)ps5_launch_browser(url);
