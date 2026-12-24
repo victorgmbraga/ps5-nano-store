@@ -35,6 +35,7 @@ import check_updates
 from profile_config import validate_all_profiles
 
 MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
+MAX_HOMEBREW_ZIP_BYTES = 256 * 1024 * 1024
 ELF_MAGIC = b"\x7fELF"
 ELFCLASS64 = 2
 ELFDATA2LSB = 1
@@ -62,7 +63,7 @@ def validate_ps5_elf(data, label="payload"):
         raise ValueError(f"{label}: expected x86_64 ELF (e_machine=62, got {e_machine})")
 
 
-def _download_asset(url, token=""):
+def _download_asset(url, token="", max_bytes=MAX_DOWNLOAD_BYTES):
     if not url.startswith("https://github.com/"):
         raise ValueError(f"Refusing non-GitHub HTTPS asset URL: {url}")
     headers = {
@@ -74,16 +75,101 @@ def _download_asset(url, token=""):
     req = urllib.request.Request(url, headers=headers)
     chunks = []
     total = 0
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with urllib.request.urlopen(req, timeout=120) as resp:
         while True:
             chunk = resp.read(1 << 16)
             if not chunk:
                 break
             total += len(chunk)
-            if total > MAX_DOWNLOAD_BYTES:
-                raise ValueError(f"Asset exceeds {MAX_DOWNLOAD_BYTES} bytes limit")
+            if total > max_bytes:
+                raise ValueError(f"Asset exceeds {max_bytes} bytes limit")
             chunks.append(chunk)
     return b"".join(chunks)
+
+
+def inspect_downloaded_homebrew_zip(raw_bytes, asset_name, title_id, zip_root="", expected_digest=""):
+    """Verify a native PS5 homebrew .zip package before pinning it in profiles/*.json."""
+    if not asset_name.lower().endswith(".zip"):
+        raise ValueError(f"{asset_name}: expected a .zip homebrew archive")
+    if len(raw_bytes) == 0 or len(raw_bytes) > MAX_HOMEBREW_ZIP_BYTES:
+        raise ValueError(f"{asset_name}: invalid archive size ({len(raw_bytes)} bytes)")
+    raw_sha = sha256_bytes(raw_bytes)
+    if expected_digest and raw_sha != expected_digest.lower():
+        raise ValueError(
+            f"{asset_name}: downloaded SHA-256 ({raw_sha}) does not match GitHub digest ({expected_digest})"
+        )
+
+    prefix = f"{zip_root}/" if zip_root else ""
+    found_eboot = False
+    found_param = False
+
+    with tempfile.TemporaryFile() as tf:
+        tf.write(raw_bytes)
+        tf.seek(0)
+        with zipfile.ZipFile(tf, "r") as zf:
+            infos = zf.infolist()
+            if not infos or len(infos) > 4096:
+                raise ValueError(f"{asset_name}: unexpected entry count ({len(infos)})")
+            for info in infos:
+                name = info.filename
+                if not name or name.startswith("/") or "\\" in name:
+                    raise ValueError(f"{asset_name}: unsafe archive entry path {name!r}")
+                parts = [seg for seg in name.split("/") if seg]
+                if any(seg in (".", "..") for seg in parts):
+                    raise ValueError(f"{asset_name}: traversal archive entry path {name!r}")
+                unix_mode = (info.external_attr >> 16) & 0o170000
+                if unix_mode == 0o120000:
+                    raise ValueError(f"{asset_name}: archive contains symlink {name!r}")
+                if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise ValueError(
+                        f"{asset_name}: unsupported zip compression method {info.compress_type} for {name!r}"
+                    )
+                if prefix and name != prefix and not name.startswith(prefix):
+                    raise ValueError(f"{asset_name}: entry {name!r} outside expected zip_root {prefix!r}")
+                rel = name[len(prefix):] if prefix else name
+                if rel == "eboot.bin" and not info.is_dir():
+                    found_eboot = True
+                elif rel == "sce_sys/param.json" and not info.is_dir():
+                    param_raw = zf.read(info).decode("utf-8", errors="strict")
+                    param_doc = json.loads(param_raw)
+                    param_tid = str(param_doc.get("titleId") or "")
+                    if param_tid != title_id:
+                        raise ValueError(
+                            f"{asset_name}: param.json titleId {param_tid!r} does not match expected {title_id!r}"
+                        )
+                    found_param = True
+
+    if not found_eboot or not found_param:
+        raise ValueError(
+            f"{asset_name}: missing required PS5 homebrew files (eboot.bin={found_eboot}, sce_sys/param.json={found_param})"
+        )
+
+    return {
+        "sha256": raw_sha,
+        "asset_sha256": "",
+        "size": len(raw_bytes),
+        "is_zip": True,
+        "kind": "homebrew_zip",
+    }
+
+
+def apply_package_update_to_json(profile_path, latest_tag, latest_asset, inspected):
+    """Update the package block inside a homebrew_zip profiles/<id>.json cleanly in place."""
+    with open(profile_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    pkg = data.get("package")
+    if not isinstance(pkg, dict):
+        raise ValueError(f"{profile_path}: missing package block")
+
+    pkg["tag"] = latest_tag
+    pkg["asset"] = latest_asset
+    pkg["sha256"] = inspected["sha256"]
+    pkg["size"] = int(inspected["size"])
+
+    with open(profile_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 
 
 def inspect_downloaded_asset(raw_bytes, asset_name, archive_member="", expected_digest=""):
@@ -258,13 +344,13 @@ def main(argv=None):
     for profile in profiles:
         if profile["id"] == "nano-store":
             continue
-        for payload in profile["payloads"]:
-            if payload["source"] != "github":
-                continue
+        is_homebrew_zip = profile.get("kind") == "homebrew_zip"
+        sources = list(check_updates.iter_github_sources(profile))
+        for payload in sources:
             repo = payload["repo"]
             label = (
                 f"{profile['id']}/{payload['name']}"
-                if len(profile["payloads"]) > 1
+                if not is_homebrew_zip and len(profile["payloads"]) > 1
                 else profile["id"]
             )
             try:
@@ -288,25 +374,43 @@ def main(argv=None):
                 continue
 
             try:
-                raw_bytes = _download_asset(res["download_url"], token=token)
-                inspected = inspect_downloaded_asset(
-                    raw_bytes,
-                    asset_name=res["latest_asset"],
-                    archive_member=str(payload.get("archive_member") or ""),
-                    expected_digest=res["latest_sha256"],
-                )
+                max_bytes = MAX_HOMEBREW_ZIP_BYTES if is_homebrew_zip else MAX_DOWNLOAD_BYTES
+                raw_bytes = _download_asset(res["download_url"], token=token, max_bytes=max_bytes)
+                if is_homebrew_zip:
+                    inspected = inspect_downloaded_homebrew_zip(
+                        raw_bytes,
+                        asset_name=res["latest_asset"],
+                        title_id=profile["title_id"],
+                        zip_root=payload.get("zip_root", ""),
+                        expected_digest=res["latest_sha256"],
+                    )
+                else:
+                    inspected = inspect_downloaded_asset(
+                        raw_bytes,
+                        asset_name=res["latest_asset"],
+                        archive_member=str(payload.get("archive_member") or ""),
+                        expected_digest=res["latest_sha256"],
+                    )
                 if inspected["sha256"].lower() == payload["sha256"].lower():
                     up_to_date += 1
                     continue
 
                 if not args.dry_run:
-                    apply_payload_update_to_json(
-                        profile["source_path"],
-                        payload_name=payload["name"],
-                        latest_tag=res["latest_tag"],
-                        latest_asset=res["latest_asset"],
-                        inspected=inspected,
-                    )
+                    if is_homebrew_zip:
+                        apply_package_update_to_json(
+                            profile["source_path"],
+                            latest_tag=res["latest_tag"],
+                            latest_asset=res["latest_asset"],
+                            inspected=inspected,
+                        )
+                    else:
+                        apply_payload_update_to_json(
+                            profile["source_path"],
+                            payload_name=payload["name"],
+                            latest_tag=res["latest_tag"],
+                            latest_asset=res["latest_asset"],
+                            inspected=inspected,
+                        )
                     update_readme_version(
                         args.readme,
                         repo=repo,
@@ -324,11 +428,11 @@ def main(argv=None):
                     "old_asset": payload["asset"],
                     "new_asset": res["latest_asset"],
                     "sha256": inspected["sha256"],
-                    "asset_sha256": inspected["asset_sha256"],
-                    "elf_size": inspected["elf_size"],
+                    "asset_sha256": inspected.get("asset_sha256", ""),
+                    "elf_size": inspected.get("elf_size", inspected.get("size", 0)),
                     "release_url": res["release_url"],
                 })
-            except (urllib.error.URLError, TimeoutError, ValueError, zipfile.BadZipFile, OSError) as exc:
+            except (urllib.error.URLError, TimeoutError, ValueError, zipfile.BadZipFile, OSError, json.JSONDecodeError) as exc:
                 skipped_errors.append({"profile": label, "repo": repo, "error": str(exc)})
 
     if applied and not args.dry_run:

@@ -109,8 +109,20 @@ def select_release_asset(releases, expected_asset, archive_member="", include_pr
     return None, None
 
 
+def iter_github_sources(profile):
+    """Yield pinned GitHub release sources for a profile (payloads or package)."""
+    if profile.get("kind") == "homebrew_zip":
+        pkg = profile.get("package")
+        if pkg and pkg.get("source") == "github":
+            yield pkg
+        return
+    for payload in profile.get("payloads") or []:
+        if payload.get("source") == "github":
+            yield payload
+
+
 def compare_profile_release(profile, releases, payload=None, include_prereleases=False):
-    payload = payload or profile["payload"]
+    payload = payload or profile.get("payload") or profile.get("package")
     label = (
         f"{profile['id']}/{payload['name']}"
         if len(profile.get("payloads") or []) > 1
@@ -128,6 +140,7 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
         return {
             "profile": label,
             "profile_id": profile["id"],
+            "kind": profile.get("kind", "shortcut"),
             "app_name": profile["app_name"],
             "payload_name": payload["name"],
             "repo": payload["repo"],
@@ -137,6 +150,7 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
             "latest_tag": None,
             "latest_asset": None,
             "latest_sha256": "",
+            "latest_size": 0,
             "download_url": "",
             "is_prerelease": False,
             "release_url": "",
@@ -148,6 +162,7 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
     latest_tag = str(rel.get("tag_name") or "")
     latest_asset = str(asset.get("name") or "")
     latest_sha256 = _extract_sha256(asset)
+    latest_size = int(asset.get("size") or 0)
     download_url = str(asset.get("browser_download_url") or "")
     if not download_url and payload.get("repo") and latest_tag and latest_asset:
         download_url = f"https://github.com/{payload['repo']}/releases/download/{latest_tag}/{latest_asset}"
@@ -166,6 +181,7 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
     return {
         "profile": label,
         "profile_id": profile["id"],
+        "kind": profile.get("kind", "shortcut"),
         "app_name": profile["app_name"],
         "payload_name": payload["name"],
         "repo": payload["repo"],
@@ -175,6 +191,7 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
         "latest_tag": latest_tag,
         "latest_asset": latest_asset,
         "latest_sha256": latest_sha256,
+        "latest_size": latest_size,
         "download_url": download_url,
         "is_prerelease": bool(rel.get("prerelease")),
         "release_url": str(rel.get("html_url") or ""),
@@ -227,9 +244,7 @@ def main(argv=None):
     release_cache = {}
 
     for profile in profiles:
-        for payload in profile["payloads"]:
-            if payload["source"] != "github":
-                continue
+        for payload in iter_github_sources(profile):
             repo = payload["repo"]
             try:
                 if repo not in release_cache:

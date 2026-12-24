@@ -1,0 +1,20 @@
+{
+  "id": "prosperostore",
+  "kind": "homebrew_zip",
+  "app_name": "ProsperoStore",
+  "author": "darkxex",
+  "title_id": "PPSA99000",
+  "placement": "games",
+  "icon": "assets/prosperostore-icon.svg",
+  "summary": "Native PS5 homebrew app store (requires ShadowMountPlus & elfldr :9021)",
+  "package": {
+    "name": "ProsperoStore",
+    "repo": "darkxex/ProsperoStore",
+    "tag": "v1.000.124",
+    "asset": "PPSA99000.zip",
+    "sha256": "d09651af5acd53fd8fb903740112f762fa61be324f62b2d9e7ba067f6d443250",
+    "size": 32018948,
+    "install_dir": "/data/homebrew/PPSA99000",
+    "zip_root": "PPSA99000"
+  }
+}

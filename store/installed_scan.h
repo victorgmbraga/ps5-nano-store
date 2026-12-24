@@ -11,6 +11,13 @@ int manager_scan_installed(const char *apps_root,
                            const char *title_id,
                            InstalledApp *out);
 
+/* Inspect an installed shortcut (under apps_root) or native homebrew_zip
+ * package (under homebrew_root) according to p->kind. */
+int manager_scan_profile_installed(const char *apps_root,
+                                   const char *homebrew_root,
+                                   const ManagerProfile *p,
+                                   InstalledApp *out);
+
 /* Write <apps_root>/<p->title_id>/sce_sys/nano_meta.txt after install/update.
  * Returns 0 on success, -1 on I/O error. */
 int manager_write_meta(const char *apps_root,
@@ -48,6 +55,13 @@ size_t manager_plan_update_all(const ManagerManifest *m,
                                char out_ids[][48],
                                size_t max_ids);
 
+size_t manager_plan_update_all_ex(const ManagerManifest *m,
+                                  const char *apps_root,
+                                  const char *homebrew_root,
+                                  int force,
+                                  char out_ids[][48],
+                                  size_t max_ids);
+
 /* Validate a user-selected batch of profile IDs before installing:
  * rejects empty lists, unknown IDs, duplicate IDs, and multiple profiles
  * targeting the same Title ID. Returns 0 if valid, -1 otherwise. */
@@ -57,6 +71,9 @@ int manager_validate_install_selection(const ManagerManifest *m,
                                        char *err_buf,
                                        size_t err_cap);
 
-/* Returns 1 if title_id is an allowed PS5 Nano Store / Nano JB shortcut Title ID
- * (present in manifest or in the built-in managed Title ID list). */
+/* Returns 1 if title_id is an allowed PS5 Nano Store / Nano JB shortcut or
+ * managed homebrew_zip package Title ID. */
 int manager_is_known_title_id(const ManagerManifest *m, const char *title_id);
+
+/* Returns 1 if title_id is a managed native PS5 homebrew_zip package Title ID. */
+int manager_is_known_homebrew_title_id(const ManagerManifest *m, const char *title_id);

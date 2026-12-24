@@ -23,6 +23,16 @@ int manager_uninstall_title(const char *apps_root,
                             char *err_buf,
                             size_t err_cap);
 
+/* Uninstall a managed native PS5 homebrew_zip package: best-effort
+ * sceAppInstUtilAppUnInstall(title_id) plus safe recursive deletion of
+ * <homebrew_root>/<title_id> (and any residual <apps_root>/<title_id>).
+ * Saved data is never touched. Returns 0 on success, -1 on error. */
+int manager_uninstall_homebrew(const char *apps_root,
+                               const char *homebrew_root,
+                               const char *title_id,
+                               char *err_buf,
+                               size_t err_cap);
+
 /* Create directory hierarchy (like mkdir -p). Returns 0 on success. */
 int manager_mkdir_p(const char *path);
 

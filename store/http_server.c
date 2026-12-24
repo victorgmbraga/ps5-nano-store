@@ -23,6 +23,7 @@
 #include "ps5_launcher.h"
 #include "sha256.h"
 #include "wkali_version.h"
+#include "zip_extract.h"
 
 #define MAX_POST_BODY 8192u
 #define STATUS_JSON_CAP (96u * 1024u)
@@ -324,12 +325,22 @@ static void download_progress_cb(size_t done, size_t total, void *ctx) {
 static void *batch_worker(void *arg) {
     BatchArgs *args = (BatchArgs *)arg;
 
-    /* Let the 202 JSON response flush to the browser before closing it so each
-     * child installer ELF gets a fresh, uncontested PS5 browser session. */
-    usleep(400000);
-    (void)wkal_close_browser();
-    (void)wkal_wait_browser_closed(6000u);
-    usleep(500000);
+    int has_shortcuts = 0;
+    for (size_t i = 0; i < args->count; i++) {
+        if (args->items[i].kind == MANAGER_KIND_SHORTCUT) {
+            has_shortcuts = 1;
+            break;
+        }
+    }
+
+    if (has_shortcuts) {
+        /* Let the 202 JSON response flush to the browser before closing it so each
+         * child installer ELF gets a fresh, uncontested PS5 browser session. */
+        usleep(400000);
+        (void)wkal_close_browser();
+        (void)wkal_wait_browser_closed(6000u);
+        usleep(500000);
+    }
 
     if (manager_mkdir_p(MANAGER_TMP_DIR) != 0) {
         installer_log("[WKMG] Warning: mkdir %s failed\n", MANAGER_TMP_DIR);
@@ -337,9 +348,12 @@ static void *batch_worker(void *arg) {
 
     size_t ok_count = 0;
     size_t fail_count = 0;
+    size_t shortcuts_ok = 0;
+    size_t packages_ok = 0;
 
     for (size_t i = 0; i < args->count; i++) {
         const ManagerProfile *p = &args->items[i];
+        int is_pkg = (p->kind == MANAGER_KIND_HOMEBREW_ZIP);
         char err[160] = "";
         int item_ok = 0;
 
@@ -354,10 +368,11 @@ static void *batch_worker(void *arg) {
 
         installer_notify("[%zu/%zu] Downloading %s...", i + 1, args->count, p->app_name);
 
-        char tmp_elf[320];
-        snprintf(tmp_elf, sizeof(tmp_elf), "%s/%s", MANAGER_TMP_DIR, p->elf);
+        char tmp_file[320];
+        snprintf(tmp_file, sizeof(tmp_file), "%s/%s", MANAGER_TMP_DIR, p->elf);
 
-        if (manager_https_download_file(p->url, tmp_elf, MANAGER_MAX_ELF_SIZE,
+        size_t max_bytes = is_pkg ? MANAGER_MAX_ZIP_SIZE : MANAGER_MAX_ELF_SIZE;
+        if (manager_https_download_file(p->url, tmp_file, max_bytes,
                                         download_progress_cb, NULL,
                                         err, sizeof(err)) != 0) {
             installer_log("[WKMG] Download failed for %s: %s\n", p->id, err);
@@ -367,12 +382,27 @@ static void *batch_worker(void *arg) {
             pthread_mutex_unlock(&g_lock);
 
             char actual_sha[65] = "";
-            if (manager_sha256_file(tmp_elf, actual_sha) != 0) {
+            if (manager_sha256_file(tmp_file, actual_sha) != 0) {
                 snprintf(err, sizeof(err), "SHA-256 read failed");
             } else if (strcmp(actual_sha, p->sha256) != 0) {
                 snprintf(err, sizeof(err), "SHA-256 mismatch");
                 installer_log("[WKMG] SHA-256 mismatch for %s (got=%s exp=%s)\n",
                               p->id, actual_sha, p->sha256);
+            } else if (is_pkg) {
+                pthread_mutex_lock(&g_lock);
+                snprintf(g_job.stage, sizeof(g_job.stage), "extracting");
+                pthread_mutex_unlock(&g_lock);
+
+                installer_notify("[%zu/%zu] Extracting %s...", i + 1, args->count, p->app_name);
+
+                const char *target_ver = p->version[0] ? p->version : args->version;
+                if (manager_zip_install_homebrew(tmp_file, MANAGER_HOMEBREW_ROOT, p,
+                                                 target_ver, err, sizeof(err)) == 0) {
+                    item_ok = 1;
+                    packages_ok++;
+                } else {
+                    installer_log("[WKMG] Homebrew extract failed for %s: %s\n", p->id, err);
+                }
             } else {
                 pthread_mutex_lock(&g_lock);
                 snprintf(g_job.stage, sizeof(g_job.stage), "installing");
@@ -381,7 +411,7 @@ static void *batch_worker(void *arg) {
                 installer_notify("[%zu/%zu] Installing %s...", i + 1, args->count, p->app_name);
 
                 const char *tname = p->thread_name[0] ? p->thread_name : "wkal.elf";
-                if (manager_run_installer_elf(tmp_elf, tname, 180u, err, sizeof(err)) == 0) {
+                if (manager_run_installer_elf(tmp_file, tname, 180u, err, sizeof(err)) == 0) {
                     char param_path[320];
                     struct stat st;
                     snprintf(param_path, sizeof(param_path), "%s/%s/sce_sys/param.json",
@@ -390,12 +420,13 @@ static void *batch_worker(void *arg) {
                         const char *target_ver = p->version[0] ? p->version : args->version;
                         (void)manager_write_meta(MANAGER_APPS_ROOT, p, target_ver);
                         item_ok = 1;
+                        shortcuts_ok++;
                     } else {
                         snprintf(err, sizeof(err), "App directory missing after install");
                     }
                 }
             }
-            (void)remove(tmp_elf);
+            (void)remove(tmp_file);
         }
 
         if (item_ok) ok_count++;
@@ -415,14 +446,14 @@ static void *batch_worker(void *arg) {
         }
         pthread_mutex_unlock(&g_lock);
 
-        if (i + 1 < args->count) {
+        if (!is_pkg && i + 1 < args->count) {
             (void)wkal_wait_browser_closed(8000u);
             usleep(700000);
         }
     }
 
     int home_reloaded = 0;
-    if (ok_count > 0) {
+    if (shortcuts_ok > 0) {
         (void)wkal_wait_browser_closed(5000u);
         pthread_mutex_lock(&g_lock);
         snprintf(g_job.stage, sizeof(g_job.stage), "reloading");
@@ -437,7 +468,15 @@ static void *batch_worker(void *arg) {
     g_job.running = 0;
     snprintf(g_job.stage, sizeof(g_job.stage), "done");
     if (fail_count == 0) {
-        if (home_reloaded) {
+        if (packages_ok > 0 && shortcuts_ok == 0) {
+            snprintf(g_job.summary, sizeof(g_job.summary),
+                     "%zu/%zu completed successfully. ShadowMountPlus will mount native homebrew automatically.",
+                     ok_count, args->count);
+        } else if (home_reloaded && packages_ok > 0) {
+            snprintf(g_job.summary, sizeof(g_job.summary),
+                     "%zu/%zu completed successfully. Home screen reloaded; ShadowMountPlus will mount homebrew.",
+                     ok_count, args->count);
+        } else if (home_reloaded) {
             snprintf(g_job.summary, sizeof(g_job.summary),
                      "%zu/%zu completed successfully. Home screen reloaded.",
                      ok_count, args->count);
@@ -463,13 +502,15 @@ static void *batch_worker(void *arg) {
 
     installer_notify("PS5 Nano Store: %s", toast);
 
-    /* Re-open Store UI in the PS5 browser so the user sees the final report. */
-    (void)wkal_wait_browser_closed(5000u);
-    usleep(500000);
-    if (atomic_load(&g_manager_keep_running)) {
-        char url[128];
-        snprintf(url, sizeof(url), "http://127.0.0.1:%d/", MANAGER_PORT);
-        (void)ps5_launch_browser(url);
+    if (has_shortcuts) {
+        /* Re-open Store UI in the PS5 browser so the user sees the final report. */
+        (void)wkal_wait_browser_closed(5000u);
+        usleep(500000);
+        if (atomic_load(&g_manager_keep_running)) {
+            char url[128];
+            snprintf(url, sizeof(url), "http://127.0.0.1:%d/", MANAGER_PORT);
+            (void)ps5_launch_browser(url);
+        }
     }
 
     free(args);
@@ -583,7 +624,7 @@ static char *build_status_json(void) {
         for (size_t i = 0; i < m_copy->profile_count; i++) {
             const ManagerProfile *p = &m_copy->profiles[i];
             InstalledApp inst;
-            (void)manager_scan_installed(MANAGER_APPS_ROOT, p->title_id, &inst);
+            (void)manager_scan_profile_installed(MANAGER_APPS_ROOT, MANAGER_HOMEBREW_ROOT, p, &inst);
             const ManagerProfile *matched = manager_match_installed_variant(m_copy, &inst);
             int is_active = inst.installed && matched && strcmp(matched->id, p->id) == 0;
             int update_avail = is_active && manager_profile_needs_update(m_copy, p, &inst);
@@ -607,6 +648,8 @@ static char *build_status_json(void) {
             if (i > 0) sb_appendf(&sb, ",");
             sb_appendf(&sb, "{\"id\":");
             sb_append_jstr(&sb, p->id);
+            sb_appendf(&sb, ",\"kind\":");
+            sb_append_jstr(&sb, p->kind == MANAGER_KIND_HOMEBREW_ZIP ? "homebrew_zip" : "shortcut");
             sb_appendf(&sb, ",\"variant_of\":");
             sb_append_jstr(&sb, p->variant_of);
             sb_appendf(&sb, ",\"app_name\":");
@@ -646,6 +689,9 @@ static char *build_status_json(void) {
         "WKFT00001", "WKWS00001", "WKSM00001", "WKFM00001",
         "WKSV00001", "WKMG00001"
     };
+    static const char *const k_local_homebrew_tids[] = {
+        "PPSA99000"
+    };
     sb_appendf(&sb, ",\"local_installed\":[");
     size_t local_out = 0;
     for (size_t i = 0; i < sizeof(k_local_tids) / sizeof(k_local_tids[0]); i++) {
@@ -657,6 +703,22 @@ static char *build_status_json(void) {
             sb_append_jstr(&sb, inst.title_id);
             sb_appendf(&sb, ",\"profile_id\":");
             sb_append_jstr(&sb, inst.profile_id);
+            sb_appendf(&sb, ",\"app_name\":");
+            sb_append_jstr(&sb, inst.app_name);
+            sb_appendf(&sb, ",\"version\":");
+            sb_append_jstr(&sb, inst.version);
+            sb_appendf(&sb, ",\"legacy\":%s}", inst.legacy ? "true" : "false");
+        }
+    }
+    for (size_t i = 0; i < sizeof(k_local_homebrew_tids) / sizeof(k_local_homebrew_tids[0]); i++) {
+        InstalledApp inst;
+        if (manager_scan_installed(MANAGER_HOMEBREW_ROOT, k_local_homebrew_tids[i], &inst) == 0 &&
+            inst.installed) {
+            if (local_out++ > 0) sb_appendf(&sb, ",");
+            sb_appendf(&sb, "{\"title_id\":");
+            sb_append_jstr(&sb, inst.title_id);
+            sb_appendf(&sb, ",\"profile_id\":");
+            sb_append_jstr(&sb, inst.profile_id[0] ? inst.profile_id : "prosperostore");
             sb_appendf(&sb, ",\"app_name\":");
             sb_append_jstr(&sb, inst.app_name);
             sb_appendf(&sb, ",\"version\":");
@@ -899,6 +961,7 @@ enum MHD_Result manager_http_on_request(void *cls,
                                         "Cannot uninstall while an install/update job is running");
             }
             int allowed = manager_is_known_title_id(g_manifest_loaded ? &g_manifest : NULL, tid);
+            int is_homebrew = manager_is_known_homebrew_title_id(g_manifest_loaded ? &g_manifest : NULL, tid);
             pthread_mutex_unlock(&g_lock);
 
             if (!allowed) {
@@ -907,7 +970,11 @@ enum MHD_Result manager_http_on_request(void *cls,
             }
 
             char err[160] = "";
-            if (manager_uninstall_title(MANAGER_APPS_ROOT, tid, err, sizeof(err)) != 0) {
+            int uninst_rc = is_homebrew
+                                ? manager_uninstall_homebrew(MANAGER_APPS_ROOT, MANAGER_HOMEBREW_ROOT,
+                                                             tid, err, sizeof(err))
+                                : manager_uninstall_title(MANAGER_APPS_ROOT, tid, err, sizeof(err));
+            if (uninst_rc != 0) {
                 return queue_error_json(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, origin, err);
             }
             int reloaded = (manager_reload_homescreen() == 0);

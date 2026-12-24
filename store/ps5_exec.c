@@ -301,6 +301,42 @@ int manager_uninstall_title(const char *apps_root,
     return 0;
 }
 
+int manager_uninstall_homebrew(const char *apps_root,
+                               const char *homebrew_root,
+                               const char *title_id,
+                               char *err_buf,
+                               size_t err_cap) {
+    if (!homebrew_root || !title_id || strlen(title_id) != 9) {
+        set_err(err_buf, err_cap, "Invalid homebrew Title ID");
+        return -1;
+    }
+
+    int appinst_rc = -1;
+    if (sceAppInstUtilInitialize() == 0) {
+        appinst_rc = sceAppInstUtilAppUnInstall(title_id);
+        sceAppInstUtilTerminate();
+    }
+
+    char hb_dir[320];
+    snprintf(hb_dir, sizeof(hb_dir), "%s/%s", homebrew_root, title_id);
+    int hb_rm_rc = remove_tree_no_symlinks(hb_dir, 0);
+
+    if (apps_root && apps_root[0] != '\0') {
+        char app_dir[320];
+        snprintf(app_dir, sizeof(app_dir), "%s/%s", apps_root, title_id);
+        (void)remove_tree_no_symlinks(app_dir, 0);
+    }
+
+    if (hb_rm_rc != 0) {
+        set_err(err_buf, err_cap, "Failed to remove homebrew folder");
+        return -1;
+    }
+
+    installer_log("[WKMG] Uninstalled homebrew %s from %s (sceAppInstUtil=0x%08X)\n",
+                  title_id, hb_dir, appinst_rc);
+    return 0;
+}
+
 static pthread_mutex_t g_reload_lock = PTHREAD_MUTEX_INITIALIZER;
 
 int manager_reload_homescreen(void) {

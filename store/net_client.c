@@ -205,7 +205,9 @@ int manager_https_download_file(const char *url,
     }
 
     FileWriter writer = { fp, 0, max_bytes, progress_cb, progress_ctx, 0 };
-    CURLcode res = configure_common_https(curl, url, 15L, 180L, max_bytes);
+    CURLcode res = configure_common_https(curl, url, 15L, 600L, max_bytes);
+    if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+    if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 45L);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, file_write_cb);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_WRITEDATA, &writer);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);

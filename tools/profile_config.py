@@ -36,6 +36,10 @@ PROFILE_HEADER = os.path.join(REPO, "include", "wkali_profile.h")
 DEFAULT_PROFILE = "nano-store"
 MAX_COMBO_PAYLOADS = 8
 MAX_SUPPRESS_APP_IDS = 4
+MAX_HOMEBREW_ZIP_SIZE = 256 * 1024 * 1024
+HOMEBREW_ROOT = "/data/homebrew"
+VALID_KINDS = ("shortcut", "homebrew_zip")
+VALID_PLACEMENTS = ("media", "games")
 
 # Reserved identities that checked-in ps5-nano-store profiles must never collide with:
 # - itsPLK/ps5-webkit-autoloader: WKAL00001 on 127.0.0.1:18181
@@ -438,6 +442,77 @@ def _parse_suppress_app_ids(raw_ids, own_title_id, profile_id):
     return out
 
 
+def _normalize_package(raw_pkg, profile_id, app_name, title_id):
+    if not isinstance(raw_pkg, dict):
+        raise ProfileError(f"Profile {profile_id!r} 'package' must be a JSON object")
+
+    pkg_name = _check_display_text(raw_pkg.get("name") or app_name, "package.name")
+    repo = str(raw_pkg.get("repo") or "").strip()
+    if not repo or not RE_REPO.match(repo):
+        raise ProfileError(f"Invalid package.repo {repo!r}; expected 'owner/repo'")
+
+    tag = str(raw_pkg.get("tag") or "").strip()
+    if not tag or RE_CONTROL.search(tag) or " " in tag:
+        raise ProfileError(f"Invalid package.tag {tag!r}")
+
+    asset = str(raw_pkg.get("asset") or "").strip()
+    if (
+        not asset
+        or not asset.lower().endswith(".zip")
+        or "/" in asset
+        or "\\" in asset
+        or ".." in asset
+        or RE_CONTROL.search(asset)
+    ):
+        raise ProfileError(f"Invalid package.asset {asset!r}; expected a .zip filename")
+
+    sha256 = str(raw_pkg.get("sha256") or "").strip().lower()
+    if sha256 and not RE_SHA256.match(sha256):
+        raise ProfileError(f"Invalid package.sha256 {sha256!r}; expected 64 hex characters")
+
+    size_raw = raw_pkg.get("size")
+    if isinstance(size_raw, bool):
+        raise ProfileError(f"Invalid package.size {size_raw!r}")
+    try:
+        size = int(size_raw)
+    except (TypeError, ValueError) as exc:
+        raise ProfileError(f"Invalid package.size {size_raw!r}") from exc
+    if not (1 <= size <= MAX_HOMEBREW_ZIP_SIZE):
+        raise ProfileError(
+            f"package.size out of range ({size}; expected 1..{MAX_HOMEBREW_ZIP_SIZE})"
+        )
+
+    expected_install_dir = f"{HOMEBREW_ROOT}/{title_id}"
+    install_dir = str(raw_pkg.get("install_dir") or expected_install_dir).strip()
+    if install_dir != expected_install_dir:
+        raise ProfileError(
+            f"Invalid package.install_dir {install_dir!r}; must be {expected_install_dir!r}"
+        )
+
+    zip_root = str(raw_pkg.get("zip_root") if raw_pkg.get("zip_root") is not None else title_id).strip()
+    if zip_root:
+        if (
+            "/" in zip_root
+            or "\\" in zip_root
+            or zip_root in (".", "..")
+            or RE_CONTROL.search(zip_root)
+        ):
+            raise ProfileError(f"Invalid package.zip_root {zip_root!r}")
+
+    return {
+        "name": pkg_name,
+        "source": "github",
+        "repo": repo,
+        "tag": tag,
+        "asset": asset,
+        "sha256": sha256,
+        "size": size,
+        "install_dir": install_dir,
+        "zip_root": zip_root,
+        "url": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
+    }
+
+
 def load_profile(profile_spec=None, env=None):
     """Load, apply env overrides, validate, and normalize a build profile."""
     env = os.environ if env is None else env
@@ -452,6 +527,94 @@ def load_profile(profile_spec=None, env=None):
 
     if not isinstance(raw, dict):
         raise ProfileError(f"Profile {source_path} must be a JSON object")
+
+    kind = str(raw.get("kind") or "shortcut").strip().lower()
+    if kind not in VALID_KINDS:
+        raise ProfileError(f"Profile {source_path} has unsupported kind {kind!r}; expected one of {VALID_KINDS}")
+
+    profile_id = str(raw.get("id") or os.path.splitext(os.path.basename(source_path))[0]).strip()
+    if not RE_ID.match(profile_id):
+        raise ProfileError(
+            f"Invalid profile id {profile_id!r}; expected lowercase slug matching {RE_ID.pattern}"
+        )
+
+    variant_of = str(raw.get("variant_of") or "").strip()
+    if variant_of:
+        if kind != "shortcut":
+            raise ProfileError(f"Profile {profile_id!r} of kind {kind!r} cannot set variant_of")
+        if not RE_ID.match(variant_of):
+            raise ProfileError(f"Invalid variant_of {variant_of!r}")
+        if variant_of == profile_id:
+            raise ProfileError(f"Profile {profile_id!r} cannot set variant_of to itself")
+
+    app_name = _check_display_text(env.get("APP_NAME") or raw.get("app_name", ""), "app_name")
+    raw_author = raw.get("author")
+    explicit_author = (
+        _check_display_text(raw_author, "author", max_len=64)
+        if raw_author is not None and str(raw_author).strip() != ""
+        else ""
+    )
+
+    title_id = str(env.get("TITLE_ID") or raw.get("title_id", "")).strip()
+    if not RE_TITLE_ID.match(title_id):
+        raise ProfileError(f"Invalid title_id {title_id!r}; expected 9 uppercase alphanumeric chars (e.g. WKKS00001)")
+
+    icon_rel = str(env.get("ICON_PATH") or raw.get("icon") or "assets/icon.svg").strip()
+    icon_path = _resolve_repo_path(icon_rel, base_dir)
+    if not os.path.isfile(icon_path):
+        raise ProfileError(f"Icon file not found: {icon_rel!r} (resolved to {icon_path})")
+    if icon_path.lower().endswith(".png"):
+        validate_png_icon(icon_path)
+
+    raw_summary = raw.get("summary")
+    summary = (
+        _check_display_text(raw_summary, "summary", max_len=150)
+        if raw_summary is not None and str(raw_summary).strip() != ""
+        else ""
+    )
+
+    if kind == "homebrew_zip":
+        if "payload" in raw or "payloads" in raw:
+            raise ProfileError(f"Profile {source_path} of kind 'homebrew_zip' must define 'package', not 'payload'/'payloads'")
+        if "package" not in raw:
+            raise ProfileError(f"Profile {source_path} of kind 'homebrew_zip' must define 'package'")
+        if title_id.startswith("NPXS"):
+            raise ProfileError(f"Profile {profile_id!r} cannot use system title_id {title_id}")
+
+        placement = str(raw.get("placement") or "games").strip().lower()
+        if placement not in VALID_PLACEMENTS:
+            raise ProfileError(f"Invalid placement {placement!r}; expected one of {VALID_PLACEMENTS}")
+
+        package = _normalize_package(raw["package"], profile_id, app_name, title_id)
+        return {
+            "id": profile_id,
+            "kind": kind,
+            "variant_of": "",
+            "source_path": source_path,
+            "app_name": app_name,
+            "author": _derive_author(explicit_author, [package]),
+            "app_version": _derive_app_version(raw, [package]),
+            "title_id": title_id,
+            "port": 0,
+            "thread_name": "",
+            "elf_prefix": "",
+            "icon_path": icon_path,
+            "placement": placement,
+            "summary": summary,
+            "display_location": None,
+            "sort_priority": None,
+            "hide_after_launch": False,
+            "web_ui": None,
+            "suppress_app_ids": [],
+            "deps_dir": "",
+            "deps_stamp": "",
+            "launcher_name": "",
+            "launcher_bin": "",
+            "launcher_work": "",
+            "payload": None,
+            "payloads": [],
+            "package": package,
+        }
 
     has_single = "payload" in raw
     has_multi = "payloads" in raw
@@ -469,31 +632,6 @@ def load_profile(profile_spec=None, env=None):
         raw_payloads = [raw["payload"]]
     else:
         raise ProfileError(f"Profile {source_path} must contain 'payload' or 'payloads'")
-
-    profile_id = str(raw.get("id") or os.path.splitext(os.path.basename(source_path))[0]).strip()
-    if not RE_ID.match(profile_id):
-        raise ProfileError(
-            f"Invalid profile id {profile_id!r}; expected lowercase slug matching {RE_ID.pattern}"
-        )
-
-    variant_of = str(raw.get("variant_of") or "").strip()
-    if variant_of:
-        if not RE_ID.match(variant_of):
-            raise ProfileError(f"Invalid variant_of {variant_of!r}")
-        if variant_of == profile_id:
-            raise ProfileError(f"Profile {profile_id!r} cannot set variant_of to itself")
-
-    app_name = _check_display_text(env.get("APP_NAME") or raw.get("app_name", ""), "app_name")
-    raw_author = raw.get("author")
-    explicit_author = (
-        _check_display_text(raw_author, "author", max_len=64)
-        if raw_author is not None and str(raw_author).strip() != ""
-        else ""
-    )
-
-    title_id = str(env.get("TITLE_ID") or raw.get("title_id", "")).strip()
-    if not RE_TITLE_ID.match(title_id):
-        raise ProfileError(f"Invalid title_id {title_id!r}; expected 9 uppercase alphanumeric chars (e.g. WKKS00001)")
 
     port_raw = env.get("WKALI_PORT") if env.get("WKALI_PORT") not in (None, "") else raw.get("port")
     try:
@@ -516,13 +654,6 @@ def load_profile(profile_spec=None, env=None):
     ).strip()
     if not RE_ELF_PREFIX.match(elf_prefix):
         raise ProfileError(f"Invalid elf_prefix {elf_prefix!r}")
-
-    icon_rel = str(env.get("ICON_PATH") or raw.get("icon") or "assets/icon.svg").strip()
-    icon_path = _resolve_repo_path(icon_rel, base_dir)
-    if not os.path.isfile(icon_path):
-        raise ProfileError(f"Icon file not found: {icon_rel!r} (resolved to {icon_path})")
-    if icon_path.lower().endswith(".png"):
-        validate_png_icon(icon_path)
 
     display_location = _parse_optional_int(
         raw.get("display_location"),
@@ -579,6 +710,7 @@ def load_profile(profile_spec=None, env=None):
 
     return {
         "id": profile_id,
+        "kind": kind,
         "variant_of": variant_of,
         "source_path": source_path,
         "app_name": app_name,
@@ -589,6 +721,8 @@ def load_profile(profile_spec=None, env=None):
         "thread_name": thread_name,
         "elf_prefix": elf_prefix,
         "icon_path": icon_path,
+        "placement": "games" if display_location == 138 else "media",
+        "summary": summary,
         "display_location": display_location,
         "sort_priority": sort_priority,
         "hide_after_launch": hide_after_launch,
@@ -601,6 +735,7 @@ def load_profile(profile_spec=None, env=None):
         "launcher_work": launcher_work,
         "payload": payloads[0],
         "payloads": payloads,
+        "package": None,
     }
 
 
@@ -641,6 +776,11 @@ def c_string(value):
 
 
 def header_text(profile):
+    if profile.get("kind") != "shortcut":
+        raise ProfileError(
+            f"Profile {profile['id']!r} is a {profile.get('kind')!r} package installed directly by Nano Store; "
+            "it does not build a WebKit shortcut ELF"
+        )
     payload = profile["payload"]
     web_ui = profile.get("web_ui")
     suppress_csv = ",".join(profile.get("suppress_app_ids") or [])
@@ -688,12 +828,14 @@ def sync_profile_header(profile=None, dest=PROFILE_HEADER):
 
 
 def flat_fields(profile):
-    payload = profile["payload"]
-    payload_dests = [p["dest"] for p in profile["payloads"]]
+    payload = profile.get("payload") or {}
+    pkg = profile.get("package") or {}
+    payload_dests = [p["dest"] for p in profile.get("payloads") or []]
     web_ui = profile.get("web_ui")
     suppress_csv = ",".join(profile.get("suppress_app_ids") or [])
     return {
         "id": profile["id"],
+        "kind": profile.get("kind", "shortcut"),
         "variant_of": profile["variant_of"],
         "source_path": profile["source_path"],
         "app_name": profile["app_name"],
@@ -704,6 +846,7 @@ def flat_fields(profile):
         "thread_name": profile["thread_name"],
         "elf_prefix": profile["elf_prefix"],
         "icon_path": profile["icon_path"],
+        "placement": profile.get("placement") or "media",
         "display_location": str(profile["display_location"] or 0),
         "sort_priority": str(profile["sort_priority"] or 0),
         "home_placement": "1" if (profile["display_location"] or profile["sort_priority"]) else "0",
@@ -719,21 +862,30 @@ def flat_fields(profile):
         "launcher_name": profile["launcher_name"],
         "launcher_bin": profile["launcher_bin"],
         "launcher_work": profile["launcher_work"],
-        "payload_count": str(len(profile["payloads"])),
-        "payload_name": payload["name"],
-        "payload_process_name": payload["process_name"],
-        "payload_deduplicate": "1" if payload["deduplicate"] else "0",
-        "payload_source": payload["source"],
-        "payload_repo": payload["repo"],
-        "payload_tag": payload["tag"],
-        "payload_asset": payload["asset"],
-        "payload_sha256": payload["sha256"],
-        "payload_dest": payload["dest"],
+        "payload_count": str(len(profile.get("payloads") or [])),
+        "payload_name": payload.get("name", ""),
+        "payload_process_name": payload.get("process_name", ""),
+        "payload_deduplicate": "1" if payload.get("deduplicate") else "0",
+        "payload_source": payload.get("source", pkg.get("source", "")),
+        "payload_repo": payload.get("repo", pkg.get("repo", "")),
+        "payload_tag": payload.get("tag", pkg.get("tag", "")),
+        "payload_asset": payload.get("asset", pkg.get("asset", "")),
+        "payload_sha256": payload.get("sha256", pkg.get("sha256", "")),
+        "payload_dest": payload.get("dest", ""),
         "payload_dests": " ".join(payload_dests),
+        "package_install_dir": pkg.get("install_dir", ""),
+        "package_zip_root": pkg.get("zip_root", ""),
+        "package_size": str(pkg.get("size", 0)),
+        "package_url": pkg.get("url", ""),
     }
 
 
 def make_vars_text(profile):
+    if profile.get("kind") != "shortcut":
+        raise ProfileError(
+            f"Profile {profile['id']!r} is a {profile.get('kind')!r} package installed directly by Nano Store; "
+            "it does not build a WebKit shortcut ELF"
+        )
     fields = flat_fields(profile)
     def mk_escape(val):
         return val.replace("$", "$$")
@@ -774,34 +926,42 @@ def validate_all_profiles(profiles_dir=PROFILES_DIR):
         tid = p["title_id"]
         port = p["port"]
         elf_prefix = p["elf_prefix"]
+        is_shortcut = p.get("kind", "shortcut") == "shortcut"
 
         if tid in RESERVED_UPSTREAM_TITLE_IDS:
             raise ProfileError(
                 f"Profile {pid!r} title_id {tid} collides with {RESERVED_UPSTREAM_TITLE_IDS[tid]}"
             )
-        if port in RESERVED_UPSTREAM_PORTS:
+        if is_shortcut and port in RESERVED_UPSTREAM_PORTS:
             raise ProfileError(
                 f"Profile {pid!r} port {port} collides with {RESERVED_UPSTREAM_PORTS[port]}"
             )
         if pid in by_id:
             raise ProfileError(f"Duplicate profile id {pid!r} in {path} and {by_id[pid]['source_path']}")
-        if elf_prefix in seen_elf_prefixes:
+        if is_shortcut and elf_prefix in seen_elf_prefixes:
             raise ProfileError(
                 f"Duplicate elf_prefix {elf_prefix!r} in {pid!r} and {seen_elf_prefixes[elf_prefix]!r}"
             )
 
-        for idx, item in enumerate(p["payloads"]):
-            if item["source"] == "github" and not item["sha256"]:
+        if is_shortcut:
+            for idx, item in enumerate(p["payloads"]):
+                if item["source"] == "github" and not item["sha256"]:
+                    raise ProfileError(
+                        f"Checked-in GitHub profile {pid!r} payload[{idx}] ({item['name']}) must pin sha256"
+                    )
+                if item["source"] == "github" and item["archive_member"] and not item["asset_sha256"]:
+                    raise ProfileError(
+                        f"Checked-in GitHub archive profile {pid!r} payload[{idx}] ({item['name']}) must pin asset_sha256"
+                    )
+            seen_elf_prefixes[elf_prefix] = pid
+        else:
+            pkg = p.get("package") or {}
+            if not pkg.get("sha256"):
                 raise ProfileError(
-                    f"Checked-in GitHub profile {pid!r} payload[{idx}] ({item['name']}) must pin sha256"
-                )
-            if item["source"] == "github" and item["archive_member"] and not item["asset_sha256"]:
-                raise ProfileError(
-                    f"Checked-in GitHub archive profile {pid!r} payload[{idx}] ({item['name']}) must pin asset_sha256"
+                    f"Checked-in homebrew_zip profile {pid!r} must pin package.sha256"
                 )
 
         by_id[pid] = p
-        seen_elf_prefixes[elf_prefix] = pid
         loaded.append(p)
 
     # Validate identity uniqueness across base profiles and exact identity match for variants.
@@ -816,17 +976,19 @@ def validate_all_profiles(profiles_dir=PROFILES_DIR):
         tid = p["title_id"]
         port = p["port"]
         thread = p["thread_name"]
+        is_shortcut = p.get("kind", "shortcut") == "shortcut"
 
         if tid in seen_title_ids:
             raise ProfileError(f"Duplicate title_id {tid} in {pid!r} and {seen_title_ids[tid]!r}")
-        if port in seen_ports:
-            raise ProfileError(f"Duplicate port {port} in {pid!r} and {seen_ports[port]!r}")
-        if thread in seen_threads:
-            raise ProfileError(f"Duplicate thread_name {thread!r} in {pid!r} and {seen_threads[thread]!r}")
-
         seen_title_ids[tid] = pid
-        seen_ports[port] = pid
-        seen_threads[thread] = pid
+
+        if is_shortcut:
+            if port in seen_ports:
+                raise ProfileError(f"Duplicate port {port} in {pid!r} and {seen_ports[port]!r}")
+            if thread in seen_threads:
+                raise ProfileError(f"Duplicate thread_name {thread!r} in {pid!r} and {seen_threads[thread]!r}")
+            seen_ports[port] = pid
+            seen_threads[thread] = pid
 
     for p in loaded:
         base_id = p["variant_of"]
@@ -871,7 +1033,7 @@ def main(argv=None):
 
     try:
         if args.list:
-            profiles = validate_all_profiles()
+            profiles = [p for p in validate_all_profiles() if p.get("kind", "shortcut") == "shortcut"]
             default_group = []
             others = []
             for p in profiles:

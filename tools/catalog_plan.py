@@ -83,9 +83,19 @@ def _repo_rel(path):
 
 def _utility_profiles(profiles=None):
     all_profiles = validate_all_profiles() if profiles is None else list(profiles)
-    utils = [p for p in all_profiles if p["id"] != "nano-store"]
+    utils = [
+        p for p in all_profiles
+        if p.get("kind", "shortcut") == "shortcut" and p["id"] != "nano-store"
+    ]
     utils.sort(key=lambda p: p["id"])
     return utils
+
+
+def _package_profiles(profiles=None):
+    all_profiles = validate_all_profiles() if profiles is None else list(profiles)
+    pkgs = [p for p in all_profiles if p.get("kind") == "homebrew_zip"]
+    pkgs.sort(key=lambda p: p["id"])
+    return pkgs
 
 
 def plan_catalog_update(
@@ -97,13 +107,16 @@ def plan_catalog_update(
 ):
     """Determine which utility profiles must be rebuilt for the `catalog` release."""
     utils = _utility_profiles(profiles)
+    pkgs = _package_profiles(profiles)
     util_by_id = {p["id"]: p for p in utils}
+    pkg_by_id = {p["id"]: p for p in pkgs}
     changed_set = {normalize_path(f) for f in (changed_files or []) if normalize_path(f)}
 
     mode_clean = (mode or "changed").strip()
     if mode_clean == "all":
         return {
             "profiles": [p["id"] for p in utils],
+            "packages": [p["id"] for p in pkgs],
             "removed": [],
             "svg_changed": False,
             "needs_publish": True,
@@ -111,13 +124,23 @@ def plan_catalog_update(
         }
 
     if mode_clean != "changed":
+        if mode_clean in pkg_by_id:
+            return {
+                "profiles": [],
+                "packages": [mode_clean],
+                "removed": [],
+                "svg_changed": False,
+                "needs_publish": True,
+                "reason": "single-package",
+            }
         if mode_clean not in util_by_id:
-            valid = ", ".join(sorted(util_by_id))
+            valid = ", ".join(sorted(list(util_by_id) + list(pkg_by_id)))
             raise SystemExit(
                 f"Error: unknown utility profile {mode_clean!r}. Valid catalog profiles: {valid}"
             )
         return {
             "profiles": [mode_clean],
+            "packages": [],
             "removed": [],
             "svg_changed": False,
             "needs_publish": True,
@@ -127,6 +150,7 @@ def plan_catalog_update(
     if not existing_manifest:
         return {
             "profiles": [p["id"] for p in utils],
+            "packages": [p["id"] for p in pkgs],
             "removed": [],
             "svg_changed": False,
             "needs_publish": True,
@@ -137,6 +161,11 @@ def plan_catalog_update(
     for item in existing_manifest.get("profiles") or []:
         if isinstance(item, dict) and item.get("id"):
             existing_by_id[item["id"]] = item
+
+    existing_pkg_by_id = {}
+    for item in existing_manifest.get("packages") or []:
+        if isinstance(item, dict) and item.get("id"):
+            existing_pkg_by_id[item["id"]] = item
 
     catalog_url_frag = f"/releases/download/{catalog_tag}/"
     to_build = []
@@ -160,20 +189,61 @@ def plan_catalog_update(
         if needs_build:
             to_build.append(pid)
 
+    changed_packages = []
+    for p in pkgs:
+        pid = p["id"]
+        rel_profile = _repo_rel(p["source_path"])
+        rel_icon = _repo_rel(p["icon_path"])
+        prev = existing_pkg_by_id.get(pid)
+        pkg = p["package"]
+        expected_ver = str(p.get("app_version") or "")
+
+        pkg_dirty = False
+        if rel_profile in changed_set or rel_icon in changed_set:
+            pkg_dirty = True
+        elif prev is None:
+            pkg_dirty = True
+        elif expected_ver and str(prev.get("version") or "") != expected_ver:
+            pkg_dirty = True
+        elif str(prev.get("sha256") or "").lower() != str(pkg.get("sha256") or "").lower():
+            pkg_dirty = True
+        elif str(prev.get("url") or "") != str(pkg.get("url") or ""):
+            pkg_dirty = True
+
+        if pkg_dirty:
+            changed_packages.append(pid)
+
     removed = sorted(
-        old_id
-        for old_id in existing_by_id
-        if old_id != "nano-store" and old_id not in util_by_id
+        [
+            old_id
+            for old_id in existing_by_id
+            if old_id != "nano-store" and old_id not in util_by_id
+        ]
+        + [
+            old_id
+            for old_id in existing_pkg_by_id
+            if old_id not in pkg_by_id
+        ]
     )
     svg_changed = any(
         f.startswith("assets/") and f.endswith(".svg") and f != "assets/nano-store-icon.svg"
         for f in changed_set
     )
-    needs_publish = bool(to_build or removed or svg_changed)
-    reason = "changed" if to_build else ("cleanup" if removed else ("icons" if svg_changed else "up-to-date"))
+    needs_publish = bool(to_build or changed_packages or removed or svg_changed)
+    if to_build:
+        reason = "changed"
+    elif changed_packages:
+        reason = "packages"
+    elif removed:
+        reason = "cleanup"
+    elif svg_changed:
+        reason = "icons"
+    else:
+        reason = "up-to-date"
 
     return {
         "profiles": to_build,
+        "packages": changed_packages,
         "removed": removed,
         "svg_changed": svg_changed,
         "needs_publish": needs_publish,
@@ -282,6 +352,27 @@ def render_catalog_notes(manifest, repo, catalog_tag="catalog", sha=None):
         elf = p.get("elf", "")
         url = p.get("url", "")
         lines.append(f"| `{pid}` | {name} | `{ver}` | {author} | `{tid}` | [{elf}]({url}) |")
+
+    pkg_entries = manifest.get("packages") or []
+    if pkg_entries:
+        lines.extend([
+            "",
+            "## Native PS5 Homebrew Packages",
+            "",
+            "Installed directly by **PS5 Nano Store** to `/data/homebrew/<TITLE_ID>` (`0777`, mounted by ShadowMountPlus) from verified upstream GitHub releases:",
+            "",
+            "| Profile | App | Version | Developer | Title ID | Upstream Archive |",
+            "|---|---|---|---|---|---|",
+        ])
+        for p in pkg_entries:
+            pid = p.get("id", "")
+            name = p.get("app_name", "")
+            ver = _fmt_ver(p.get("version"))
+            author = p.get("author", "") or "—"
+            tid = p.get("title_id", "")
+            asset = p.get("asset", "")
+            url = p.get("url", "")
+            lines.append(f"| `{pid}` | {name} | `{ver}` | {author} | `{tid}` | [{asset}]({url}) |")
 
     lines.extend([
         "",

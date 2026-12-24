@@ -57,6 +57,7 @@ def main():
         "disk-space-analyzer",
         "date-time-sync",
         "ps5upload",
+        "prosperostore",
         "nano-store",
     }
     require(
@@ -64,6 +65,11 @@ def main():
         f"missing expected checked-in profiles: {sorted(required_ids - checked_in_ids)}",
     )
     for prof in checked_in:
+        if prof.get("kind", "shortcut") == "homebrew_zip":
+            require(prof["port"] == 0, f"homebrew_zip profile {prof['id']} must have port 0")
+            require(bool(prof["app_version"]), f"homebrew_zip profile {prof['id']} must define an app_version")
+            require(bool(prof["package"].get("sha256")), f"homebrew_zip profile {prof['id']} must pin package.sha256")
+            continue
         require(prof["port"] != 18199, f"profile {prof['id']} AppCache port collides with Nano Store UI :18199")
         if prof["id"] != "nano-store":
             require(bool(prof["app_version"]), f"utility profile {prof['id']} must define an app_version")
@@ -204,6 +210,18 @@ def main():
     require(ps5up["web_ui"] and ps5up["web_ui"]["port"] == 9180 and ps5up["web_ui"]["auto_open"] is True,
             "ps5upload must configure web_ui on :9180 with auto_open")
     require(ps5up["suppress_app_ids"] == ["PSUP00001"], "ps5upload must suppress duplicate PSUP00001 shortcut")
+
+    pstore = profile_config.load_profile("prosperostore", env={})
+    require(pstore["kind"] == "homebrew_zip", f"unexpected prosperostore kind: {pstore['kind']}")
+    require(pstore["title_id"] == "PPSA99000" and pstore["port"] == 0, "unexpected prosperostore identity")
+    require(pstore["author"] == "darkxex", f"unexpected prosperostore author: {pstore['author']}")
+    require(pstore["placement"] == "games", "prosperostore must target games placement")
+    require(pstore["package"]["repo"] == "darkxex/ProsperoStore", "unexpected prosperostore repo")
+    require(pstore["package"]["asset"] == "PPSA99000.zip", "unexpected prosperostore asset")
+    require(pstore["package"]["install_dir"] == "/data/homebrew/PPSA99000", "unexpected prosperostore install_dir")
+    require(pstore["package"]["zip_root"] == "PPSA99000", "unexpected prosperostore zip_root")
+    expect_profile_error(lambda: profile_config.header_text(pstore), "header_text on homebrew_zip profile")
+    expect_profile_error(lambda: profile_config.make_vars_text(pstore), "make_vars_text on homebrew_zip profile")
 
     ns = profile_config.load_profile("nano-store", env={})
     require(ns["app_name"] == "Nano Store", f"unexpected app_name: {ns['app_name']}")
@@ -918,6 +936,58 @@ def main():
                 15,
             )
             require("ELF Loader" in pr_md and "v0.29" in pr_md and "catalog.yml" in pr_md, "unexpected PR summary")
+
+            # homebrew_zip validation, update detection & JSON patching
+            import io
+            import zipfile
+            pkg_buf = io.BytesIO()
+            with zipfile.ZipFile(pkg_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("PPSA99000/eboot.bin", b"\x7fELFprospero-test")
+                zf.writestr("PPSA99000/sce_sys/param.json", json.dumps({"titleId": "PPSA99000", "titleName": "ProsperoStore"}))
+            pkg_bytes = pkg_buf.getvalue()
+            pkg_sha = apply_updates.sha256_bytes(pkg_bytes)
+
+            pkg_insp = apply_updates.inspect_downloaded_homebrew_zip(
+                pkg_bytes, "PPSA99000.zip", title_id="PPSA99000", zip_root="PPSA99000", expected_digest=pkg_sha
+            )
+            require(pkg_insp["sha256"] == pkg_sha and pkg_insp["size"] == len(pkg_bytes), f"unexpected pkg inspect: {pkg_insp}")
+
+            bad_pkg_tid = False
+            try:
+                apply_updates.inspect_downloaded_homebrew_zip(
+                    pkg_bytes, "PPSA99000.zip", title_id="PPSA99999", zip_root="PPSA99000"
+                )
+            except ValueError:
+                bad_pkg_tid = True
+            require(bad_pkg_tid, "homebrew_zip titleId mismatch must be rejected")
+
+            pkg_prof_copy = os.path.join(upd_tmp, "prosperostore.json")
+            shutil.copy2(os.path.join(ROOT, "profiles", "prosperostore.json"), pkg_prof_copy)
+            apply_updates.apply_package_update_to_json(pkg_prof_copy, "v1.000.125", "PPSA99000.zip", pkg_insp)
+            with open(pkg_prof_copy, "r", encoding="utf-8") as pf:
+                patched_pkg = json.load(pf)
+            require(
+                patched_pkg["package"]["tag"] == "v1.000.125"
+                and patched_pkg["package"]["sha256"] == pkg_sha
+                and patched_pkg["package"]["size"] == len(pkg_bytes),
+                f"homebrew_zip JSON patch failed: {patched_pkg}",
+            )
+
+            # Negative homebrew_zip profile validation (bad install_dir & NPXS title_id)
+            bad_hb_dir = os.path.join(upd_tmp, "bad_hb_dir.json")
+            bad_hb = json.loads(json.dumps(patched_pkg))
+            bad_hb["package"]["install_dir"] = "/user/app/PPSA99000"
+            with open(bad_hb_dir, "w", encoding="utf-8") as bf:
+                json.dump(bad_hb, bf)
+            expect_profile_error(lambda: profile_config.load_profile(bad_hb_dir, env={}), "bad homebrew_zip install_dir")
+
+            bad_hb_npxs = os.path.join(upd_tmp, "bad_hb_npxs.json")
+            bad_hb2 = json.loads(json.dumps(patched_pkg))
+            bad_hb2["title_id"] = "NPXS40002"
+            bad_hb2["package"]["install_dir"] = "/data/homebrew/NPXS40002"
+            with open(bad_hb_npxs, "w", encoding="utf-8") as bf:
+                json.dump(bad_hb2, bf)
+            expect_profile_error(lambda: profile_config.load_profile(bad_hb_npxs, env={}), "homebrew_zip system title_id")
 
         # Independent sequential versioning (v1, v2, v3, ... ignoring upstream semver and catalog tags)
         upstream_only = ["v0.8.4", "v0.9.0", "v0.9.1-17064f8", "v0.9.1-pre-8736bec", "v1-pre-abc1234", "vpswloader-2", "catalog"]

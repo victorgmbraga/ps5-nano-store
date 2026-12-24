@@ -23,6 +23,10 @@ static const char *const k_builtin_title_ids[] = {
     "WKMG00001", /* Nano Store */
 };
 
+static const char *const k_builtin_homebrew_title_ids[] = {
+    "PPSA99000", /* ProsperoStore */
+};
+
 static void trim_crlf(char *s) {
     size_t len = strlen(s);
     while (len > 0 && (s[len - 1] == '\r' || s[len - 1] == '\n' ||
@@ -85,6 +89,8 @@ int manager_scan_installed(const char *apps_root,
                     snprintf(out->repo, sizeof(out->repo), "%s", v);
                 } else if (strcmp(k, "sha256") == 0) {
                     snprintf(out->sha256, sizeof(out->sha256), "%s", v);
+                } else if (strcmp(k, "kind") == 0 && strcmp(v, "homebrew_zip") == 0) {
+                    out->kind = MANAGER_KIND_HOMEBREW_ZIP;
                 }
             }
             line = next;
@@ -103,6 +109,21 @@ int manager_scan_installed(const char *apps_root,
                                           out->app_name, sizeof(out->app_name));
     }
     return 0;
+}
+
+int manager_scan_profile_installed(const char *apps_root,
+                                   const char *homebrew_root,
+                                   const ManagerProfile *p,
+                                   InstalledApp *out) {
+    if (!p || !out) return -1;
+    const char *root = (p->kind == MANAGER_KIND_HOMEBREW_ZIP)
+                           ? (homebrew_root && homebrew_root[0] ? homebrew_root : MANAGER_HOMEBREW_ROOT)
+                           : apps_root;
+    int rc = manager_scan_installed(root, p->title_id, out);
+    if (rc == 0) {
+        out->kind = p->kind;
+    }
+    return rc;
 }
 
 int manager_write_meta(const char *apps_root,
@@ -135,6 +156,9 @@ int manager_write_meta(const char *apps_root,
     if (!f) return -1;
     int rc = fprintf(f, "profile=%s\nversion=%s\ntitle_id=%s\napp_name=%s\n",
                      p->id, version, p->title_id, p->app_name);
+    if (rc >= 0 && p->kind == MANAGER_KIND_HOMEBREW_ZIP) {
+        rc = fprintf(f, "kind=homebrew_zip\n");
+    }
     if (rc >= 0 && p->repo[0] != '\0') {
         rc = fprintf(f, "repo=%s\n", p->repo);
     }
@@ -145,6 +169,9 @@ int manager_write_meta(const char *apps_root,
         rc = fprintf(f, "suppress_app_ids=%s\n", suppress_ids);
     }
     if (fclose(f) != 0 || rc < 0) return -1;
+    if (p->kind == MANAGER_KIND_HOMEBREW_ZIP) {
+        (void)chmod(meta_path, 0777);
+    }
     return 0;
 }
 
@@ -233,11 +260,12 @@ const ManagerProfile *manager_match_installed_variant(const ManagerManifest *m,
     return NULL;
 }
 
-size_t manager_plan_update_all(const ManagerManifest *m,
-                               const char *apps_root,
-                               int force,
-                               char out_ids[][48],
-                               size_t max_ids) {
+size_t manager_plan_update_all_ex(const ManagerManifest *m,
+                                  const char *apps_root,
+                                  const char *homebrew_root,
+                                  int force,
+                                  char out_ids[][48],
+                                  size_t max_ids) {
     if (!m || !apps_root || !out_ids || max_ids == 0) return 0;
 
     char seen_tids[MANAGER_MAX_PROFILES][16];
@@ -245,7 +273,8 @@ size_t manager_plan_update_all(const ManagerManifest *m,
     size_t queued = 0;
 
     for (size_t i = 0; i < m->profile_count && queued < max_ids; i++) {
-        const char *tid = m->profiles[i].title_id;
+        const ManagerProfile *entry = &m->profiles[i];
+        const char *tid = entry->title_id;
         int already = 0;
         for (size_t j = 0; j < seen_count; j++) {
             if (strcmp(seen_tids[j], tid) == 0) {
@@ -257,7 +286,8 @@ size_t manager_plan_update_all(const ManagerManifest *m,
         snprintf(seen_tids[seen_count++], 16, "%s", tid);
 
         InstalledApp inst;
-        if (manager_scan_installed(apps_root, tid, &inst) != 0 || !inst.installed) {
+        if (manager_scan_profile_installed(apps_root, homebrew_root, entry, &inst) != 0 ||
+            !inst.installed) {
             continue;
         }
 
@@ -271,6 +301,14 @@ size_t manager_plan_update_all(const ManagerManifest *m,
     }
 
     return queued;
+}
+
+size_t manager_plan_update_all(const ManagerManifest *m,
+                               const char *apps_root,
+                               int force,
+                               char out_ids[][48],
+                               size_t max_ids) {
+    return manager_plan_update_all_ex(m, apps_root, MANAGER_HOMEBREW_ROOT, force, out_ids, max_ids);
 }
 
 int manager_validate_install_selection(const ManagerManifest *m,
@@ -322,6 +360,27 @@ int manager_validate_install_selection(const ManagerManifest *m,
     return 0;
 }
 
+int manager_is_known_homebrew_title_id(const ManagerManifest *m, const char *title_id) {
+    if (!title_id || strlen(title_id) != 9) return 0;
+    if (strncmp(title_id, "NPXS", 4) == 0 ||
+        strcmp(title_id, "WKAL00001") == 0 ||
+        strcmp(title_id, "WKRL00001") == 0) {
+        return 0;
+    }
+    if (m) {
+        for (size_t i = 0; i < m->profile_count; i++) {
+            if (m->profiles[i].kind == MANAGER_KIND_HOMEBREW_ZIP &&
+                strcmp(m->profiles[i].title_id, title_id) == 0) {
+                return 1;
+            }
+        }
+    }
+    for (size_t i = 0; i < sizeof(k_builtin_homebrew_title_ids) / sizeof(k_builtin_homebrew_title_ids[0]); i++) {
+        if (strcmp(k_builtin_homebrew_title_ids[i], title_id) == 0) return 1;
+    }
+    return 0;
+}
+
 int manager_is_known_title_id(const ManagerManifest *m, const char *title_id) {
     if (!title_id || strlen(title_id) != 9) return 0;
     if (strcmp(title_id, "WKAL00001") == 0 || strcmp(title_id, "WKRL00001") == 0) {
@@ -329,6 +388,9 @@ int manager_is_known_title_id(const ManagerManifest *m, const char *title_id) {
     }
     for (size_t i = 0; i < sizeof(k_builtin_title_ids) / sizeof(k_builtin_title_ids[0]); i++) {
         if (strcmp(k_builtin_title_ids[i], title_id) == 0) return 1;
+    }
+    if (manager_is_known_homebrew_title_id(m, title_id)) {
+        return 1;
     }
     if (m) {
         for (size_t i = 0; i < m->profile_count; i++) {

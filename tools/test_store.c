@@ -18,6 +18,7 @@
 #include "manager.h"
 #include "manifest_parse.h"
 #include "sha256.h"
+#include "zip_extract.h"
 
 static void write_file_str(const char *path, const char *content) {
     FILE *f = fopen(path, "wb");
@@ -570,6 +571,163 @@ static void test_decoupled_catalog_and_sha256(const char *tmpdir) {
     assert(manager_profile_needs_update(&cm, &cm.profiles[1], &inst) == 0);
 }
 
+static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
+    const char *pkg_manifest =
+        "{"
+        "\"schema\":1,"
+        "\"version\":\"catalog\","
+        "\"tag\":\"catalog\","
+        "\"repo\":\"victorgmbraga/ps5-nano-store\","
+        "\"generated_at\":\"2026-12-24T12:00:00Z\","
+        "\"profiles\":["
+          "{"
+            "\"id\":\"ftpsrv\","
+            "\"app_name\":\"FTP Server\","
+            "\"title_id\":\"WKFT00001\","
+            "\"port\":18186,"
+            "\"thread_name\":\"wkft.elf\","
+            "\"placement\":\"media\","
+            "\"hide_after_launch\":false,"
+            "\"summary\":\"ftpsrv v0.23\","
+            "\"version\":\"0.23\","
+            "\"tag\":\"v0.23\","
+            "\"repo\":\"victorgmbraga/ps5-nano-store\","
+            "\"elf\":\"nano-store-ftpsrv_v0.23.elf\","
+            "\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\","
+            "\"size\":590000,"
+            "\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/catalog/nano-store-ftpsrv_v0.23.elf\""
+          "}"
+        "],"
+        "\"packages\":["
+          "{"
+            "\"id\":\"prosperostore\","
+            "\"kind\":\"homebrew_zip\","
+            "\"app_name\":\"ProsperoStore\","
+            "\"author\":\"darkxex\","
+            "\"title_id\":\"PPSA99000\","
+            "\"placement\":\"games\","
+            "\"summary\":\"Native PS5 homebrew app store\","
+            "\"version\":\"1.000.124\","
+            "\"tag\":\"v1.000.124\","
+            "\"repo\":\"darkxex/ProsperoStore\","
+            "\"asset\":\"PPSA99000.zip\","
+            "\"sha256\":\"d09651af5acd53fd8fb903740112f762fa61be324f62b2d9e7ba067f6d443250\","
+            "\"size\":32018948,"
+            "\"url\":\"https://github.com/darkxex/ProsperoStore/releases/download/v1.000.124/PPSA99000.zip\","
+            "\"install_dir\":\"/data/homebrew/PPSA99000\","
+            "\"zip_root\":\"PPSA99000\""
+          "}"
+        "]"
+        "}";
+
+    ManagerManifest m;
+    char err[160] = "";
+    assert(manager_manifest_parse(pkg_manifest, strlen(pkg_manifest), MANAGER_ALLOWED_URL_PREFIX,
+                                  &m, err, sizeof(err)) == 0);
+    assert(m.profile_count == 2);
+    const ManagerProfile *ps = &m.profiles[1];
+    assert(strcmp(ps->id, "prosperostore") == 0);
+    assert(ps->kind == MANAGER_KIND_HOMEBREW_ZIP);
+    assert(strcmp(ps->title_id, "PPSA99000") == 0);
+    assert(strcmp(ps->author, "darkxex") == 0);
+    assert(strcmp(ps->repo, "darkxex/ProsperoStore") == 0);
+    assert(strcmp(ps->elf, "PPSA99000.zip") == 0);
+    assert(strcmp(ps->install_dir, "/data/homebrew/PPSA99000") == 0);
+    assert(strcmp(ps->zip_root, "PPSA99000") == 0);
+    assert(manager_is_known_title_id(&m, "PPSA99000") == 1);
+    assert(manager_is_known_homebrew_title_id(&m, "PPSA99000") == 1);
+    assert(manager_is_known_homebrew_title_id(NULL, "PPSA99000") == 1);
+    assert(manager_is_known_homebrew_title_id(&m, "WKFT00001") == 0);
+
+    /* Security rejections for package manifest entries */
+    ManagerManifest bad;
+    const char *bad_pkg_url =
+        "{\"schema\":1,\"version\":\"catalog\",\"tag\":\"catalog\",\"profiles\":[],\"packages\":[{"
+        "\"id\":\"prosperostore\",\"kind\":\"homebrew_zip\",\"app_name\":\"ProsperoStore\","
+        "\"title_id\":\"PPSA99000\",\"repo\":\"darkxex/ProsperoStore\",\"asset\":\"PPSA99000.zip\","
+        "\"sha256\":\"d09651af5acd53fd8fb903740112f762fa61be324f62b2d9e7ba067f6d443250\","
+        "\"size\":1024,\"url\":\"https://github.com/evil/ProsperoStore/releases/download/v1/PPSA99000.zip\"}]}";
+    assert(manager_manifest_parse(bad_pkg_url, strlen(bad_pkg_url), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    const char *bad_pkg_dir =
+        "{\"schema\":1,\"version\":\"catalog\",\"tag\":\"catalog\",\"profiles\":[],\"packages\":[{"
+        "\"id\":\"prosperostore\",\"kind\":\"homebrew_zip\",\"app_name\":\"ProsperoStore\","
+        "\"title_id\":\"PPSA99000\",\"repo\":\"darkxex/ProsperoStore\",\"asset\":\"PPSA99000.zip\","
+        "\"sha256\":\"d09651af5acd53fd8fb903740112f762fa61be324f62b2d9e7ba067f6d443250\","
+        "\"size\":1024,\"install_dir\":\"/user/app/PPSA99000\","
+        "\"url\":\"https://github.com/darkxex/ProsperoStore/releases/download/v1/PPSA99000.zip\"}]}";
+    assert(manager_manifest_parse(bad_pkg_dir, strlen(bad_pkg_dir), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    const char *bad_pkg_npxs =
+        "{\"schema\":1,\"version\":\"catalog\",\"tag\":\"catalog\",\"profiles\":[],\"packages\":[{"
+        "\"id\":\"evil\",\"kind\":\"homebrew_zip\",\"app_name\":\"Evil\","
+        "\"title_id\":\"NPXS40002\",\"repo\":\"darkxex/ProsperoStore\",\"asset\":\"NPXS40002.zip\","
+        "\"sha256\":\"d09651af5acd53fd8fb903740112f762fa61be324f62b2d9e7ba067f6d443250\","
+        "\"size\":1024,\"url\":\"https://github.com/darkxex/ProsperoStore/releases/download/v1/NPXS40002.zip\"}]}";
+    assert(manager_manifest_parse(bad_pkg_npxs, strlen(bad_pkg_npxs), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* End-to-end ZIP extraction, 0777 permissions, installed_scan, upgrade, and rollback */
+    char hb_root[256];
+    char apps_root[256];
+    char zip_path[320];
+    snprintf(hb_root, sizeof(hb_root), "%s/homebrew", tmpdir);
+    snprintf(apps_root, sizeof(apps_root), "%s/hb_apps", tmpdir);
+    assert(mkdir(apps_root, 0755) == 0);
+
+    snprintf(zip_path, sizeof(zip_path), "%s/valid_ppsa99000.zip", tmpdir);
+    assert(manager_zip_install_homebrew(zip_path, hb_root, ps, "1.000.124", err, sizeof(err)) == 0);
+
+    char check_file[384];
+    struct stat st;
+    snprintf(check_file, sizeof(check_file), "%s/PPSA99000/eboot.bin", hb_root);
+    assert(stat(check_file, &st) == 0 && S_ISREG(st.st_mode));
+    assert((st.st_mode & 0777) == 0777);
+    snprintf(check_file, sizeof(check_file), "%s/PPSA99000/assets/audio/index.txt", hb_root);
+    assert(stat(check_file, &st) == 0 && S_ISREG(st.st_mode));
+    assert((st.st_mode & 0777) == 0777);
+
+    InstalledApp inst;
+    assert(manager_scan_profile_installed(apps_root, hb_root, ps, &inst) == 0);
+    assert(inst.installed == 1 && inst.legacy == 0);
+    assert(inst.kind == MANAGER_KIND_HOMEBREW_ZIP);
+    assert(strcmp(inst.profile_id, "prosperostore") == 0);
+    assert(strcmp(inst.version, "1.000.124") == 0);
+    assert(strcmp(inst.repo, "darkxex/ProsperoStore") == 0);
+    assert(manager_profile_needs_update(&m, ps, &inst) == 0);
+
+    /* Version bump must be planned by manager_plan_update_all_ex */
+    ManagerManifest m_next = m;
+    snprintf(m_next.profiles[1].version, sizeof(m_next.profiles[1].version), "1.000.125");
+    char queue[8][48];
+    size_t qn = manager_plan_update_all_ex(&m_next, apps_root, hb_root, 0, queue, 8);
+    assert(qn == 1 && strcmp(queue[0], "prosperostore") == 0);
+
+    /* Failed upgrade (bad CRC, traversal, symlink, missing eboot) must fail
+     * AND preserve the existing installed PPSA99000 intact! */
+    const char *bad_zips[] = { "traversal.zip", "symlink.zip", "missing_eboot.zip", "bad_crc.zip" };
+    for (size_t i = 0; i < sizeof(bad_zips) / sizeof(bad_zips[0]); i++) {
+        snprintf(zip_path, sizeof(zip_path), "%s/%s", tmpdir, bad_zips[i]);
+        assert(manager_zip_install_homebrew(zip_path, hb_root, &m_next.profiles[1],
+                                            "1.000.125", err, sizeof(err)) != 0);
+    }
+    /* Existing v1.000.124 install must still be completely intact! */
+    assert(manager_scan_profile_installed(apps_root, hb_root, ps, &inst) == 0);
+    assert(inst.installed == 1 && strcmp(inst.version, "1.000.124") == 0);
+
+    /* Successful atomic upgrade to v1.000.125 */
+    snprintf(zip_path, sizeof(zip_path), "%s/upgrade_ppsa99000.zip", tmpdir);
+    assert(manager_zip_install_homebrew(zip_path, hb_root, &m_next.profiles[1],
+                                        "1.000.125", err, sizeof(err)) == 0);
+    assert(manager_scan_profile_installed(apps_root, hb_root, &m_next.profiles[1], &inst) == 0);
+    assert(inst.installed == 1 && strcmp(inst.version, "1.000.125") == 0);
+    /* Stale audio file from v1.000.124 must no longer exist after atomic directory swap */
+    snprintf(check_file, sizeof(check_file), "%s/PPSA99000/assets/audio/index.txt", hb_root);
+    assert(stat(check_file, &st) != 0);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     ManagerManifest m;
@@ -579,6 +737,7 @@ int main(int argc, char **argv) {
     test_installed_scan_and_planning(argv[1], &m);
     test_dns_fallback();
     test_decoupled_catalog_and_sha256(argv[1]);
+    test_homebrew_packages_and_zip_extract(argv[1]);
     printf("store host unit tests passed.\n");
     return 0;
 }

@@ -170,11 +170,18 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
     <td><code>ps5upload</code></td>
     <td><code>WKUP00001</code> / <code>18201</code></td>
   </tr>
+  <tr>
+    <td><img src="./assets/prosperostore-icon.svg" width="40" alt="ProsperoStore" /></td>
+    <td><b>ProsperoStore</b><br><sub>by <a href="https://github.com/darkxex/ProsperoStore">darkxex</a> &middot; <code>v1.000.124</code></sub></td>
+    <td>Native PS5 homebrew app store (requires ShadowMountPlus &amp; <code>elfldr :9021</code>)</td>
+    <td><code>prosperostore</code> <sub>(native PS5 ZIP)</sub></td>
+    <td><code>PPSA99000</code> / <code>/data/homebrew</code></td>
+  </tr>
 </table>
 
 > [!IMPORTANT]
 > - Launch **PS5 Linux** and **PSWloader** only from a clean reboot, never after **kstuff-ng** in the same boot.
-> - **PS4Mount** (and FPKG installs/launches) requires **Nano JB** (`kstuff-ng`) for fake PKG support. Every other Media-tab shortcut runs standalone.
+> - **PS4Mount** (and FPKG installs/launches) requires **Nano JB** (`kstuff-ng`) for fake PKG support. **ProsperoStore** is a native PS5 homebrew package extracted directly to `/data/homebrew/PPSA99000` (`0777`) and requires **ShadowMountPlus** (`1.7beta4+`, included in **Nano JB**) and **ELF Loader** (`:9021`). Every other Media-tab shortcut runs standalone.
 
 ### Nano JB
 
@@ -219,7 +226,7 @@ If you need Payload Manager, `autoload.txt`, or a PC-hosted first install, use [
 
 - The installer and **Nano Store** HTTP servers bind only to `127.0.0.1` and use an origin allow-list instead of `*` CORS.
 - Mutating routes require `POST` plus the `X-WKALI-Request: 1` header.
-- **Nano Store** downloads only over verified HTTPS (`libcurl` + `mbedTLS` + embedded Mozilla CA bundle), only from `victorgmbraga/ps5-nano-store` and `victorgmbraga/ps5-nano-jb` GitHub Releases, caps downloads at 32 MiB, and verifies SHA-256 before running any installer ELF.
+- **Nano Store** downloads only over verified HTTPS (`libcurl` + `mbedTLS` + embedded Mozilla CA bundle), restricts shortcut installer ELFs to `victorgmbraga/ps5-nano-store` and `victorgmbraga/ps5-nano-jb` GitHub Releases (capped at 32 MiB), restricts native `homebrew_zip` packages to their pinned GitHub release URLs (capped at 256 MiB, extracted with path/symlink/CRC-32 guards exclusively into `/data/homebrew/<TITLE_ID>`), and verifies SHA-256 before executing or unpacking anything.
 - WebKit self-heal closes `SceNKWebProcess` first, then removes only the active shortcut's loopback origin (`http_127.0.0.1_<port>`) from `ApplicationCache.db`. It never follows symlinks, rejects over-long paths, and leaves other shortcuts' AppCaches and cookies untouched.
 - The `/logs` stream and `/version` endpoint were removed.
 

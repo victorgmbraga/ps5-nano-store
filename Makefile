@@ -181,10 +181,12 @@ STORE_SRCS := \
 	store/dns_fallback.c \
 	store/dns_fallback_ps5.c \
 	store/ps5_exec.c \
+	store/zip_extract.c \
 	src/app_suppress.c \
 	src/browser_close.c \
 	src/home_placement.c \
 	launcher/shellui_hide.c \
+	$(INSTALLER_COMMON)/inflate.c \
 	$(INSTALLER_COMMON)/ps5_launcher.c \
 	$(INSTALLER_COMMON)/log.c \
 	$(INSTALLER_COMMON)/notification.c \

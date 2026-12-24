@@ -658,9 +658,9 @@
     <section class="section hidden" id="offlineSection">
       <div class="section-head">
         <div>
-          <h2 class="section-title">Locally Installed Shortcuts (Offline Mode)</h2>
+          <h2 class="section-title">Locally Installed Apps (Offline Mode)</h2>
           <p class="section-desc">
-            Detected under <code>/user/app/</code>. You can still uninstall managed shortcuts while offline.
+            Detected under <code>/user/app/</code> and <code>/data/homebrew/</code>. You can still uninstall managed apps while offline.
           </p>
         </div>
       </div>
@@ -716,7 +716,9 @@
       'ps5-app-dumper': 'EchoStretch',
       'ps4mount': 'gasb07',
       'disk-space-analyzer': 'igorwojda',
-      'date-time-sync': 'kerrdec97'
+      'date-time-sync': 'kerrdec97',
+      'ps5upload': 'PhantomPtr',
+      'prosperostore': 'darkxex'
     };
 
     var state = {
@@ -976,20 +978,27 @@
         var idx = (job.current_index || 0) + 1;
         var tot = job.total || 1;
         var pct = 0;
-        if (job.bytes_total > 0) {
+        if (job.bytes_total > 0 && job.stage === 'downloading') {
           pct = Math.min(100, Math.round((job.bytes_done * 100) / job.bytes_total));
-        } else if (job.stage === 'verifying' || job.stage === 'installing' || job.stage === 'reloading') {
+        } else if (job.stage === 'verifying' || job.stage === 'extracting' ||
+                   job.stage === 'installing' || job.stage === 'reloading') {
           pct = 100;
         }
         var stageLabel = job.stage === 'downloading'
           ? 'Downloading ' + formatSize(job.bytes_done) + ' / ' + formatSize(job.bytes_total)
           : (job.stage === 'verifying'
             ? 'Verifying SHA-256 checksum...'
-            : (job.stage === 'installing'
-              ? 'Installing shortcut (the PS5 browser will reopen automatically)...'
-              : (job.stage === 'reloading'
-                ? 'Reloading PS5 home screen...'
-                : 'Preparing batch operation...')));
+            : (job.stage === 'extracting'
+              ? 'Extracting package to /data/homebrew (0777)...'
+              : (job.stage === 'installing'
+                ? 'Installing shortcut (the PS5 browser will reopen automatically)...'
+                : (job.stage === 'reloading'
+                  ? 'Reloading PS5 home screen...'
+                  : 'Preparing batch operation...'))));
+
+        var jobHint = job.stage === 'extracting'
+          ? 'Unpacking verified archive directly into /data/homebrew/ without closing the browser.'
+          : 'The browser closes briefly for shortcut installers and reopens when finished.';
 
         jobEl.className = 'banner info';
         jobEl.innerHTML =
@@ -999,7 +1008,7 @@
             '<div class="banner-sub">' + escapeHtml(stageLabel) + '</div>' +
           '</div>' +
           '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-          '<div class="banner-sub">The browser closes briefly while each installer runs and reopens when finished.</div>';
+          '<div class="banner-sub">' + escapeHtml(jobHint) + '</div>';
         jobEl.classList.remove('hidden');
       } else if (job && job.summary && job.summary !== state.dismissedJobSummary &&
                  job.results && job.results.length > 0) {

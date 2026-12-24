@@ -5,8 +5,66 @@ import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+COMMON = os.path.join(ROOT, "third_party", "ps5-webkit-remote-loader", "installer", "common")
+
+
+def build_zip_fixtures(tmp):
+    """Create valid and malicious .zip fixtures for store/zip_extract.c unit tests."""
+    # 1. Valid homebrew package (mix of Stored + Deflated + nested directories)
+    valid_zip = os.path.join(tmp, "valid_ppsa99000.zip")
+    with zipfile.ZipFile(valid_zip, "w") as zf:
+        zf.writestr("PPSA99000/", "")
+        zf.writestr("PPSA99000/sce_sys/", "")
+        zf.writestr("PPSA99000/assets/audio/", "")
+        zi_store = zipfile.ZipInfo("PPSA99000/assets/audio/index.txt")
+        zi_store.compress_type = zipfile.ZIP_STORED
+        zf.writestr(zi_store, b"stored-audio-index\n")
+        zi_def = zipfile.ZipInfo("PPSA99000/eboot.bin")
+        zi_def.compress_type = zipfile.ZIP_DEFLATED
+        zf.writestr(zi_def, b"\x7fELF" + (b"PROSPERO-EBOOT-DATA" * 2048))
+        zi_param = zipfile.ZipInfo("PPSA99000/sce_sys/param.json")
+        zi_param.compress_type = zipfile.ZIP_DEFLATED
+        zf.writestr(zi_param, b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+
+    # 2. Valid upgrade zip (newer eboot.bin content)
+    upgrade_zip = os.path.join(tmp, "upgrade_ppsa99000.zip")
+    with zipfile.ZipFile(upgrade_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("PPSA99000/eboot.bin", b"\x7fELFUPGRADED-V2")
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+
+    # 3. Path traversal zip (../escape.txt)
+    trav_zip = os.path.join(tmp, "traversal.zip")
+    with zipfile.ZipFile(trav_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("PPSA99000/../escape.txt", b"owned")
+
+    # 4. Unix symlink zip
+    sym_zip = os.path.join(tmp, "symlink.zip")
+    with zipfile.ZipFile(sym_zip, "w") as zf:
+        zi = zipfile.ZipInfo("PPSA99000/link")
+        zi.create_system = 3
+        zi.external_attr = (0o120777 << 16)
+        zf.writestr(zi, b"/etc/passwd")
+
+    # 5. Missing eboot.bin zip
+    missing_zip = os.path.join(tmp, "missing_eboot.zip")
+    with zipfile.ZipFile(missing_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+
+    # 6. Corrupt CRC-32 zip (flip a byte in stored payload after writing)
+    bad_crc_zip = os.path.join(tmp, "bad_crc.zip")
+    with zipfile.ZipFile(bad_crc_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("PPSA99000/eboot.bin", b"CORRUPT_ME_PAYLOAD")
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+    with open(bad_crc_zip, "rb") as f:
+        raw = bytearray(f.read())
+    idx = raw.find(b"CORRUPT_ME_PAYLOAD")
+    assert idx != -1
+    raw[idx] ^= 0xFF
+    with open(bad_crc_zip, "wb") as f:
+        f.write(raw)
 
 
 def main():
@@ -16,8 +74,11 @@ def main():
         os.path.join(ROOT, "store", "manifest_parse.c"),
         os.path.join(ROOT, "store", "installed_scan.c"),
         os.path.join(ROOT, "store", "dns_fallback.c"),
+        os.path.join(ROOT, "store", "zip_extract.c"),
+        os.path.join(COMMON, "inflate.c"),
     ]
     with tempfile.TemporaryDirectory() as tmp:
+        build_zip_fixtures(tmp)
         bin_path = os.path.join(tmp, "test_store")
         cmd = [
             "cc",
@@ -26,6 +87,7 @@ def main():
             "-Wextra",
             "-Werror",
             f"-I{os.path.join(ROOT, 'store')}",
+            f"-I{COMMON}",
             *sources,
             "-o",
             bin_path,
@@ -33,7 +95,7 @@ def main():
         subprocess.run(cmd, check=True)
         subprocess.run([bin_path, tmp], check=True)
 
-    print("Store checks passed: SHA-256, manifest security, request parsers, scan/update planner, repo migration and DNS fallback.")
+    print("Store checks passed: SHA-256, manifest security, packages, ZIP extractor, request parsers, scan/update planner, repo migration and DNS fallback.")
     return 0
 
 

@@ -41,12 +41,20 @@ def order_profiles(profiles):
     store_group = []
     others = []
     for p in profiles:
+        if p.get("kind", "shortcut") != "shortcut":
+            continue
         if p["id"] == "nano-store":
             store_group.append(p)
         else:
             others.append(p)
     others.sort(key=lambda x: x["id"])
     return store_group + others
+
+
+def order_packages(profiles):
+    pkgs = [p for p in profiles if p.get("kind") == "homebrew_zip"]
+    pkgs.sort(key=lambda x: x["id"])
+    return pkgs
 
 
 def profile_author(profile, repo=""):
@@ -59,6 +67,13 @@ def profile_author(profile, repo=""):
 
 
 def payload_summary(profile, version=None):
+    explicit = str(profile.get("summary") or "").strip()
+    if explicit:
+        return explicit
+    if profile.get("kind") == "homebrew_zip":
+        pkg = profile.get("package") or {}
+        tag = pkg.get("tag") or ""
+        return f"{pkg.get('name') or profile['app_name']} {tag}".strip()
     if profile["id"] == "nano-store":
         ver = f"v{version}" if version else "built-in"
         return f"Online app store, installer & updater ({ver})"
@@ -133,10 +148,9 @@ def build_manifest(
     store_tag=None,
     obsolete_out=None,
 ):
-    if profiles is None:
-        profiles = order_profiles(validate_all_profiles())
-    else:
-        profiles = order_profiles(profiles)
+    raw_profiles = validate_all_profiles() if profiles is None else list(profiles)
+    shortcut_profiles = order_profiles(raw_profiles)
+    package_profiles = order_packages(raw_profiles)
 
     generated_at = generated_at or (
         datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -162,9 +176,9 @@ def build_manifest(
 
     entries = []
     obsolete_catalog_elfs = []
-    current_ids = {p["id"] for p in profiles}
+    current_ids = {p["id"] for p in shortcut_profiles}
 
-    for p in profiles:
+    for p in shortcut_profiles:
         pid = p["id"]
         is_store = pid == "nano-store"
         placement = "games" if (p.get("display_location") == 138) else "media"
@@ -266,6 +280,31 @@ def build_manifest(
     elif existing_store:
         store_info = existing_store
 
+    package_entries = []
+    for p in package_profiles:
+        pkg = p["package"]
+        target_ver = p.get("app_version") or pkg["tag"].lstrip("vV")
+        package_entries.append(
+            {
+                "id": p["id"],
+                "kind": "homebrew_zip",
+                "app_name": p["app_name"],
+                "author": profile_author(p, repo=pkg["repo"]),
+                "title_id": p["title_id"],
+                "placement": p.get("placement") or "games",
+                "summary": payload_summary(p, version=target_ver),
+                "version": target_ver,
+                "tag": pkg["tag"],
+                "repo": pkg["repo"],
+                "asset": pkg["asset"],
+                "sha256": pkg["sha256"],
+                "size": int(pkg["size"]),
+                "url": pkg["url"],
+                "install_dir": pkg["install_dir"],
+                "zip_root": pkg["zip_root"],
+            }
+        )
+
     manifest = {
         "schema": 1,
         "version": str(version),
@@ -274,6 +313,8 @@ def build_manifest(
         "generated_at": generated_at,
         "profiles": entries,
     }
+    if package_entries:
+        manifest["packages"] = package_entries
     if store_info is not None:
         manifest["store"] = store_info
 
@@ -333,8 +374,9 @@ def main(argv=None):
             f"Generated {args.icons_output} ({len(icons_cat['icons'])} SVG icons)"
         )
 
+    pkg_count = len(manifest.get("packages") or [])
     print(
-        f"Generated {args.output} ({len(manifest['profiles'])} profiles, tag={args.tag})"
+        f"Generated {args.output} ({len(manifest['profiles'])} profiles, {pkg_count} packages, tag={args.tag})"
     )
     return 0
 

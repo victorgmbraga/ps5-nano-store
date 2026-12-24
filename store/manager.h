@@ -49,15 +49,23 @@
     "https://github.com/" MANAGER_JB_REPO "/releases/download/"
 #endif
 
-#define MANAGER_MAX_PROFILES 32
+#define MANAGER_MAX_PROFILES 48
 #define MANAGER_MAX_ELF_SIZE (32u * 1024u * 1024u)
+#define MANAGER_MAX_ZIP_SIZE (256u * 1024u * 1024u)
 #define MANAGER_MAX_MANIFEST_SIZE (512u * 1024u)
 #define MANAGER_MAX_ICONS_SIZE (256u * 1024u)
 #define MANAGER_TMP_DIR "/data/ps5_nano_store/tmp"
 #define MANAGER_APPS_ROOT "/user/app"
+#define MANAGER_HOMEBREW_ROOT "/data/homebrew"
+
+typedef enum {
+    MANAGER_KIND_SHORTCUT = 0,
+    MANAGER_KIND_HOMEBREW_ZIP = 1
+} ManagerProfileKind;
 
 typedef struct {
     char id[48];
+    ManagerProfileKind kind;
     char variant_of[48];
     char app_name[64];
     char author[64];
@@ -71,6 +79,8 @@ typedef struct {
     char sha256[65];
     size_t size;
     char url[320];
+    char install_dir[160];
+    char zip_root[64];
     char version[48];
     char tag[64];
     char repo[96];
@@ -92,6 +102,7 @@ typedef struct {
 typedef struct {
     int installed;
     int legacy;
+    ManagerProfileKind kind;
     char profile_id[48];
     char version[48];
     char title_id[16];

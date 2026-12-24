@@ -26,12 +26,14 @@ def require(cond, msg):
 
 def test_release_manifest():
     profiles = validate_all_profiles()
+    shortcut_profiles = [p for p in profiles if p.get("kind", "shortcut") == "shortcut"]
+    package_profiles = [p for p in profiles if p.get("kind") == "homebrew_zip"]
     with tempfile.TemporaryDirectory() as tmp:
         assets_dir = os.path.join(tmp, "release-assets")
         os.makedirs(assets_dir)
 
         expected_hashes = {}
-        for idx, p in enumerate(profiles):
+        for idx, p in enumerate(shortcut_profiles):
             elf_name = f"{p['elf_prefix']}_v42.elf"
             data = f"DUMMY-ELF-{p['id']}-{idx}".encode("utf-8") * 16
             path = os.path.join(assets_dir, elf_name)
@@ -62,7 +64,20 @@ def test_release_manifest():
         require(manifest["version"] == "42", "unexpected version")
         require(manifest["tag"] == "v42", "unexpected tag")
         require(manifest["repo"] == "victorgmbraga/ps5-nano-store", "unexpected repo")
-        require(len(manifest["profiles"]) == len(profiles), "profile count mismatch")
+        require(len(manifest["profiles"]) == len(shortcut_profiles), "profile count mismatch")
+        require(len(manifest.get("packages") or []) == len(package_profiles), "package count mismatch")
+
+        pkg_by_id = {entry["id"]: entry for entry in (manifest.get("packages") or [])}
+        require("prosperostore" in pkg_by_id, "prosperostore missing from manifest packages")
+        ps_entry = pkg_by_id["prosperostore"]
+        require(ps_entry["kind"] == "homebrew_zip", "prosperostore kind mismatch")
+        require(ps_entry["title_id"] == "PPSA99000", "prosperostore title_id mismatch")
+        require(ps_entry["author"] == "darkxex", "prosperostore author mismatch")
+        require(ps_entry["install_dir"] == "/data/homebrew/PPSA99000", "prosperostore install_dir mismatch")
+        require(
+            ps_entry["url"].startswith("https://github.com/darkxex/ProsperoStore/releases/download/"),
+            f"unexpected prosperostore url: {ps_entry['url']}",
+        )
 
         # nano-store must appear first; WKKS00001 variants live in ps5-nano-jb.
         require(manifest["profiles"][0]["id"] == "nano-store", "nano-store must be first")
@@ -110,13 +125,14 @@ def test_release_manifest():
 
 def test_decoupled_catalog_merge_and_icons():
     profiles = validate_all_profiles()
+    shortcut_profiles = [p for p in profiles if p.get("kind", "shortcut") == "shortcut"]
     repo = "victorgmbraga/ps5-nano-store"
 
     with tempfile.TemporaryDirectory() as tmp:
         # 1. Full Store v3 + rolling `catalog` bootstrap
         boot_dir = os.path.join(tmp, "boot")
         os.makedirs(boot_dir)
-        for p in profiles:
+        for p in shortcut_profiles:
             ver = "3" if p["id"] == "nano-store" else p["app_version"]
             elf_name = f"{p['elf_prefix']}_v{ver}.elf"
             with open(os.path.join(boot_dir, elf_name), "wb") as f:
@@ -170,7 +186,7 @@ def test_decoupled_catalog_merge_and_icons():
             "icon", "nano-jb", "nano-store", "elfldr", "ftpsrv", "pswloader", "ps5-linux",
             "pkg-manager", "garlic-savemgr", "prefbar", "cheatrunner",
             "ps5-app-dumper", "ps4mount", "disk-space-analyzer", "date-time-sync",
-            "ps5upload",
+            "ps5upload", "prosperostore",
         ):
             require(
                 expected_key in icons_doc["icons"] and icons_doc["icons"][expected_key].startswith("<svg"),
@@ -256,7 +272,8 @@ def test_decoupled_catalog_merge_and_icons():
 def test_catalog_plan():
     profiles = validate_all_profiles()
     repo = "victorgmbraga/ps5-nano-store"
-    util_ids = sorted(p["id"] for p in profiles if p["id"] != "nano-store")
+    util_ids = sorted(p["id"] for p in profiles if p.get("kind", "shortcut") == "shortcut" and p["id"] != "nano-store")
+    pkg_profiles = [p for p in profiles if p.get("kind") == "homebrew_zip"]
 
     # Build a synthetic up-to-date catalog manifest
     existing = {
@@ -266,8 +283,26 @@ def test_catalog_plan():
         "repo": repo,
         "generated_at": "2026-12-23T12:00:00Z",
         "profiles": [],
+        "packages": [],
     }
     for p in profiles:
+        if p.get("kind") == "homebrew_zip":
+            pkg = p["package"]
+            existing["packages"].append({
+                "id": p["id"],
+                "kind": "homebrew_zip",
+                "app_name": p["app_name"],
+                "author": p["author"],
+                "title_id": p["title_id"],
+                "version": p["app_version"],
+                "tag": pkg["tag"],
+                "repo": pkg["repo"],
+                "asset": pkg["asset"],
+                "sha256": pkg["sha256"],
+                "size": pkg["size"],
+                "url": pkg["url"],
+            })
+            continue
         is_store = p["id"] == "nano-store"
         ver = "3" if is_store else p["app_version"]
         rel_tag = "v3" if is_store else "catalog"
@@ -284,6 +319,19 @@ def test_catalog_plan():
     # Bootstrap when no existing manifest
     p_boot = plan_catalog_update(mode="changed", changed_files=[], existing_manifest=None, profiles=profiles)
     require(p_boot["profiles"] == util_ids and p_boot["needs_publish"] is True, f"bad bootstrap plan: {p_boot}")
+    require(p_boot["packages"] == sorted(p["id"] for p in pkg_profiles), f"bad bootstrap packages: {p_boot}")
+
+    # Changing a homebrew_zip profile publishes catalog metadata with 0 ELF rebuilds
+    p_pkg = plan_catalog_update(
+        mode="changed",
+        changed_files=["profiles/prosperostore.json"],
+        existing_manifest=existing,
+        profiles=profiles,
+    )
+    require(
+        p_pkg["profiles"] == [] and p_pkg["packages"] == ["prosperostore"] and p_pkg["needs_publish"] is True,
+        f"bad package-only plan: {p_pkg}",
+    )
 
     # Single changed profile JSON
     p_one = plan_catalog_update(
@@ -357,6 +405,7 @@ def test_catalog_plan():
     notes = render_catalog_notes(existing, repo=repo, catalog_tag="catalog", sha="abc1234")
     require("manifest.json" in notes and "icons.json" in notes, "catalog notes missing metadata links")
     require(f"| `elfldr` | ELF Loader | `v{elfldr_ver}` |" in notes, "catalog notes missing elfldr row")
+    require("Native PS5 Homebrew Packages" in notes and "| `prosperostore` | ProsperoStore |" in notes, "catalog notes missing prosperostore package row")
     require("PSWloader Notice" in notes, "catalog notes missing PSWloader notice")
 
 

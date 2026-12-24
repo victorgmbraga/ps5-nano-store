@@ -164,20 +164,28 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
    sequential Store releases only on Store or shared engine changes (and also
    attaches `manifest.json` to `vN` for backward compatibility with `v1`/`v2`
    clients).
-4. **Sequential Batch Execution:** For `/api/install` and `/api/update-all`,
-   the worker thread closes the PS5 browser and waits via
-   `wkal_wait_browser_closed()`, downloads each release ELF to
+4. **Sequential Batch Execution & Native Homebrew ZIP Packages:** For
+   `/api/install` and `/api/update-all`, shortcut items (`kind=shortcut`)
+   close the PS5 browser, download each release ELF to
    `/data/ps5_nano_store/tmp/` (enforcing the per-repo HTTPS URL prefix
-   allow-list and 32 MiB cap), verifies its SHA-256 digest (`store/sha256.c`),
-   spawns the installer ELF via `elfldr_spawn()` (`store/ps5_exec.c`) waiting
-   for exit, writes `nano_meta.txt`, removes the temporary ELF, waits for the
-   child browser to exit before the next item, and reopens the Store UI with a
-   per-app summary.
+   allow-list and 32 MiB cap), verify its SHA-256 digest (`store/sha256.c`),
+   spawn the installer ELF via `elfldr_spawn()` (`store/ps5_exec.c`) waiting
+   for exit, write `nano_meta.txt`, remove the temporary ELF, wait for the
+   child browser to exit before the next item, and reopen the Store UI with a
+   per-app summary. Native PS5 homebrew archives (`kind=homebrew_zip`, declared
+   in the backward-compatible top-level `"packages"` array of `manifest.json`,
+   e.g. **ProsperoStore** `PPSA99000`) download directly from their pinned
+   upstream GitHub release URL (256 MiB cap), verify SHA-256, and extract
+   without closing the browser via `store/zip_extract.c` (Stored/DEFLATE via
+   `puff()`, IEEE CRC-32 checks, path-traversal/symlink/zip-bomb guards,
+   `0777` permissions, `eboot.bin` + `sce_sys/param.json` check, and atomic
+   staging swap into `/data/homebrew/<TITLE_ID>` for ShadowMountPlus).
 5. **Safe Uninstallation:** `/api/uninstall` validates `title_id` strictly
    against managed Title IDs (rejecting retail/system/upstream IDs), calls
    `sceAppInstUtilAppUnInstall()`, removes residual files under
-   `/user/app/<title_id>` without following symlinks, and releases duplicate
-   suppression markers (both `ps5-nano-store:` and legacy `ps5-nano-loader:`).
+   `/user/app/<title_id>` (and `/data/homebrew/<title_id>` for `homebrew_zip`
+   packages) without following symlinks, and releases duplicate suppression
+   markers (both `ps5-nano-store:` and legacy `ps5-nano-loader:`).
 6. **Homescreen Shortcut (`profiles/nano-store.json`):** The `nano-store`
    profile (`WKMG00001`, AppCache port `18191`, thread `wkmn.elf`) builds
    `store.elf` and embeds it raw-DEFLATE compressed into a standalone Media-tab

@@ -232,6 +232,42 @@ static int valid_elf_filename(const char *s) {
     return 1;
 }
 
+static int valid_zip_filename(const char *s) {
+    size_t len = strlen(s);
+    if (len < 5 || len >= 128) return 0;
+    if (strcmp(s + len - 4, ".zip") != 0) return 0;
+    if (strstr(s, "..") != NULL) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char ch = s[i];
+        if (ch == '/' || ch == '\\' || (unsigned char)ch < 0x20u) return 0;
+    }
+    return 1;
+}
+
+static int valid_repo_slug(const char *s) {
+    const char *slash = strchr(s, '/');
+    if (!slash || slash == s || slash[1] == '\0') return 0;
+    if (strchr(slash + 1, '/') != NULL) return 0;
+    if (strstr(s, "..") != NULL) return 0;
+    for (const char *p = s; *p; p++) {
+        unsigned char ch = (unsigned char)*p;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-' || ch == '/')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int valid_zip_root(const char *s) {
+    if (!s || s[0] == '\0') return 1;
+    if (strcmp(s, ".") == 0 || strcmp(s, "..") == 0) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20u || *p == '/' || *p == '\\') return 0;
+    }
+    return 1;
+}
+
 static void set_err(char *buf, size_t cap, const char *msg) {
     if (buf && cap > 0) snprintf(buf, cap, "%s", msg);
 }
@@ -368,6 +404,166 @@ static int parse_profile_obj(JsonCursor *c,
     if (p->placement[0] == '\0') {
         snprintf(p->placement, sizeof(p->placement), "media");
     }
+    p->kind = MANAGER_KIND_SHORTCUT;
+    return 0;
+}
+
+static int parse_package_obj(JsonCursor *c,
+                             ManagerProfile *p,
+                             char *err_buf,
+                             size_t err_cap) {
+    memset(p, 0, sizeof(*p));
+    skip_ws(c);
+    if (c->p >= c->end || *c->p != '{') {
+        set_err(err_buf, err_cap, "Expected package object");
+        return -1;
+    }
+    c->p++;
+    skip_ws(c);
+    if (c->p < c->end && *c->p == '}') {
+        c->p++;
+        set_err(err_buf, err_cap, "Empty package object");
+        return -1;
+    }
+
+    char kind_str[32] = "";
+    int has_zip_root = 0;
+
+    for (;;) {
+        char key[48];
+        if (parse_string(c, key, sizeof(key)) != 0) {
+            set_err(err_buf, err_cap, "Malformed key in package");
+            return -1;
+        }
+        skip_ws(c);
+        if (c->p >= c->end || *c->p != ':') {
+            set_err(err_buf, err_cap, "Expected ':' in package");
+            return -1;
+        }
+        c->p++;
+
+        int rc = 0;
+        if (strcmp(key, "id") == 0) {
+            rc = parse_string(c, p->id, sizeof(p->id));
+        } else if (strcmp(key, "kind") == 0) {
+            rc = parse_string(c, kind_str, sizeof(kind_str));
+        } else if (strcmp(key, "app_name") == 0) {
+            rc = parse_string(c, p->app_name, sizeof(p->app_name));
+        } else if (strcmp(key, "author") == 0) {
+            rc = parse_string(c, p->author, sizeof(p->author));
+        } else if (strcmp(key, "title_id") == 0) {
+            rc = parse_string(c, p->title_id, sizeof(p->title_id));
+        } else if (strcmp(key, "placement") == 0) {
+            rc = parse_string(c, p->placement, sizeof(p->placement));
+        } else if (strcmp(key, "summary") == 0) {
+            rc = parse_string(c, p->summary, sizeof(p->summary));
+        } else if (strcmp(key, "asset") == 0) {
+            rc = parse_string(c, p->elf, sizeof(p->elf));
+        } else if (strcmp(key, "sha256") == 0) {
+            rc = parse_string(c, p->sha256, sizeof(p->sha256));
+        } else if (strcmp(key, "size") == 0) {
+            uint64_t v = 0;
+            rc = parse_uint64(c, &v);
+            if (rc == 0) p->size = (size_t)v;
+        } else if (strcmp(key, "url") == 0) {
+            rc = parse_string(c, p->url, sizeof(p->url));
+        } else if (strcmp(key, "install_dir") == 0) {
+            rc = parse_string(c, p->install_dir, sizeof(p->install_dir));
+        } else if (strcmp(key, "zip_root") == 0) {
+            has_zip_root = 1;
+            rc = parse_string(c, p->zip_root, sizeof(p->zip_root));
+        } else if (strcmp(key, "version") == 0) {
+            rc = parse_string(c, p->version, sizeof(p->version));
+        } else if (strcmp(key, "tag") == 0) {
+            rc = parse_string(c, p->tag, sizeof(p->tag));
+        } else if (strcmp(key, "repo") == 0) {
+            rc = parse_string(c, p->repo, sizeof(p->repo));
+        } else {
+            rc = skip_value(c, 0);
+        }
+        if (rc != 0) {
+            set_err(err_buf, err_cap, "Invalid field value in package");
+            return -1;
+        }
+
+        skip_ws(c);
+        if (c->p >= c->end) return -1;
+        if (*c->p == ',') { c->p++; continue; }
+        if (*c->p == '}') { c->p++; break; }
+        set_err(err_buf, err_cap, "Expected ',' or '}' in package");
+        return -1;
+    }
+
+    if (strcmp(kind_str, "homebrew_zip") != 0) {
+        set_err(err_buf, err_cap, "Unsupported package kind in manifest");
+        return -1;
+    }
+    if (!valid_slug(p->id, 32)) {
+        set_err(err_buf, err_cap, "Invalid package id in manifest");
+        return -1;
+    }
+    if (p->app_name[0] == '\0') {
+        set_err(err_buf, err_cap, "Missing app_name in package");
+        return -1;
+    }
+    if (!valid_title_id(p->title_id) ||
+        strncmp(p->title_id, "NPXS", 4) == 0 ||
+        strcmp(p->title_id, "WKKS00001") == 0) {
+        set_err(err_buf, err_cap, "Invalid or reserved title_id in package");
+        return -1;
+    }
+    if (!valid_repo_slug(p->repo)) {
+        set_err(err_buf, err_cap, "Invalid repo in package");
+        return -1;
+    }
+    if (!valid_zip_filename(p->elf)) {
+        set_err(err_buf, err_cap, "Invalid asset filename in package");
+        return -1;
+    }
+    if (!valid_sha256_hex(p->sha256)) {
+        set_err(err_buf, err_cap, "Invalid sha256 in package");
+        return -1;
+    }
+    if (p->size == 0 || p->size > MANAGER_MAX_ZIP_SIZE) {
+        set_err(err_buf, err_cap, "Invalid package size in manifest");
+        return -1;
+    }
+
+    char expected_prefix[160];
+    snprintf(expected_prefix, sizeof(expected_prefix),
+             "https://github.com/%s/releases/download/", p->repo);
+    size_t plen = strlen(expected_prefix);
+    size_t ulen = strlen(p->url);
+    size_t alen = strlen(p->elf);
+    if (strncmp(p->url, expected_prefix, plen) != 0 ||
+        ulen <= plen + alen + 1 ||
+        p->url[ulen - alen - 1] != '/' ||
+        strcmp(p->url + ulen - alen, p->elf) != 0) {
+        set_err(err_buf, err_cap, "Package download URL rejected by GitHub release policy");
+        return -1;
+    }
+
+    char expected_dir[160];
+    snprintf(expected_dir, sizeof(expected_dir), "%s/%s", MANAGER_HOMEBREW_ROOT, p->title_id);
+    if (p->install_dir[0] == '\0') {
+        snprintf(p->install_dir, sizeof(p->install_dir), "%s", expected_dir);
+    } else if (strcmp(p->install_dir, expected_dir) != 0) {
+        set_err(err_buf, err_cap, "Package install_dir rejected by sandbox policy");
+        return -1;
+    }
+
+    if (!has_zip_root) {
+        memcpy(p->zip_root, p->title_id, 10);
+    } else if (!valid_zip_root(p->zip_root)) {
+        set_err(err_buf, err_cap, "Invalid zip_root in package");
+        return -1;
+    }
+
+    if (p->placement[0] == '\0') {
+        snprintf(p->placement, sizeof(p->placement), "games");
+    }
+    p->kind = MANAGER_KIND_HOMEBREW_ZIP;
+    p->port = 0;
     return 0;
 }
 
@@ -449,6 +645,35 @@ int manager_manifest_parse(const char *json,
                     if (*c.p == ',') { c.p++; continue; }
                     if (*c.p == ']') { c.p++; break; }
                     set_err(err_buf, err_cap, "Expected ',' or ']' in profiles");
+                    return -1;
+                }
+            }
+        } else if (strcmp(key, "packages") == 0) {
+            skip_ws(&c);
+            if (c.p >= c.end || *c.p != '[') {
+                set_err(err_buf, err_cap, "'packages' must be an array");
+                return -1;
+            }
+            c.p++;
+            skip_ws(&c);
+            if (c.p < c.end && *c.p == ']') {
+                c.p++;
+            } else {
+                for (;;) {
+                    if (out->profile_count >= MANAGER_MAX_PROFILES) {
+                        set_err(err_buf, err_cap, "Manifest exceeds max profile count");
+                        return -1;
+                    }
+                    if (parse_package_obj(&c, &out->profiles[out->profile_count],
+                                          err_buf, err_cap) != 0) {
+                        return -1;
+                    }
+                    out->profile_count++;
+                    skip_ws(&c);
+                    if (c.p >= c.end) return -1;
+                    if (*c.p == ',') { c.p++; continue; }
+                    if (*c.p == ']') { c.p++; break; }
+                    set_err(err_buf, err_cap, "Expected ',' or ']' in packages");
                     return -1;
                 }
             }
