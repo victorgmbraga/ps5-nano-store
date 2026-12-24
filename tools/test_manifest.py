@@ -86,6 +86,7 @@ def test_release_manifest():
         require(by_id["ftpsrv"]["author"] == "John Törnblom", f"unexpected ftpsrv author: {by_id['ftpsrv']['author']}")
         require(by_id["pswloader"]["author"] == "mr-Native", f"unexpected pswloader author: {by_id['pswloader']['author']}")
         require(by_id["pkg-manager"]["author"] == "itsPLK", f"unexpected pkg-manager author: {by_id['pkg-manager']['author']}")
+        require(by_id["ps5upload"]["author"] == "PhantomPtr", f"unexpected ps5upload author: {by_id['ps5upload']['author']}")
         require(by_id["nano-store"]["author"] == "victorgmbraga", f"unexpected nano-store author: {by_id['nano-store']['author']}")
         require(by_id["nano-store"]["title_id"] == "WKMG00001", "nano-store title_id mismatch")
         require("v42" in by_id["nano-store"]["summary"], f"unexpected nano-store summary: {by_id['nano-store']['summary']}")
@@ -169,6 +170,7 @@ def test_decoupled_catalog_merge_and_icons():
             "icon", "nano-jb", "nano-store", "elfldr", "ftpsrv", "pswloader", "ps5-linux",
             "pkg-manager", "garlic-savemgr", "prefbar", "cheatrunner",
             "ps5-app-dumper", "ps4mount", "disk-space-analyzer", "date-time-sync",
+            "ps5upload",
         ):
             require(
                 expected_key in icons_doc["icons"] and icons_doc["icons"][expected_key].startswith("<svg"),

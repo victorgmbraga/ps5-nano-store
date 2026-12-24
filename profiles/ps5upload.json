@@ -1,0 +1,28 @@
+{
+  "id": "ps5upload",
+  "app_name": "PS5Upload",
+  "author": "PhantomPtr",
+  "title_id": "WKUP00001",
+  "port": 18201,
+  "thread_name": "wkup.elf",
+  "elf_prefix": "nano-store-ps5upload",
+  "icon": "assets/ps5upload-icon.svg",
+  "web_ui": {
+    "port": 9180,
+    "path": "/",
+    "probe_path": "/",
+    "auto_open": true
+  },
+  "suppress_app_ids": [
+    "PSUP00001"
+  ],
+  "payload": {
+    "name": "PS5Upload",
+    "process_name": "ps5upload.elf",
+    "repo": "phantomptr/ps5upload",
+    "tag": "v14.0.1",
+    "asset": "ps5upload-14.0.1.elf",
+    "sha256": "25f2c252198eebcd713c2d23c0a9b4ae771e9567c79091ff0fa9872d0fdb5a28",
+    "deduplicate": true
+  }
+}

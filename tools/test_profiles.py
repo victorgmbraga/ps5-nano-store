@@ -56,6 +56,7 @@ def main():
         "ps4mount",
         "disk-space-analyzer",
         "date-time-sync",
+        "ps5upload",
         "nano-store",
     }
     require(
@@ -195,6 +196,14 @@ def main():
     dts = profile_config.load_profile("date-time-sync", env={})
     require(dts["title_id"] == "WKDT00001" and dts["port"] == 18200, "unexpected date-time-sync identity")
     require(dts["web_ui"] is None, "date-time-sync is one-shot and should not configure web_ui")
+
+    ps5up = profile_config.load_profile("ps5upload", env={})
+    require(ps5up["title_id"] == "WKUP00001" and ps5up["port"] == 18201, "unexpected ps5upload identity")
+    require(ps5up["author"] == "PhantomPtr", f"unexpected ps5upload author: {ps5up['author']}")
+    require(ps5up["payload"]["process_name"] == "ps5upload.elf", "unexpected ps5upload process_name")
+    require(ps5up["web_ui"] and ps5up["web_ui"]["port"] == 9180 and ps5up["web_ui"]["auto_open"] is True,
+            "ps5upload must configure web_ui on :9180 with auto_open")
+    require(ps5up["suppress_app_ids"] == ["PSUP00001"], "ps5upload must suppress duplicate PSUP00001 shortcut")
 
     ns = profile_config.load_profile("nano-store", env={})
     require(ns["app_name"] == "Nano Store", f"unexpected app_name: {ns['app_name']}")

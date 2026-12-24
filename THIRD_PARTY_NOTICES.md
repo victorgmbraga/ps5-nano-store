@@ -86,6 +86,10 @@ Build profiles under `profiles/*.json` download pinned, unmodified upstream ELF 
 - **Upstream & Corresponding Source:** [kerrdec97/ps5-date-time-sync](https://github.com/kerrdec97/ps5-date-time-sync) (pinned tag in `profiles/date-time-sync.json`)
 - **License:** See upstream repository (bundled unmodified as an independent executable aggregate spawned in a separate OS process)
 
+### `ps5upload` (`profiles/ps5upload.json`)
+- **Upstream & Corresponding Source:** [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) (pinned tag in `profiles/ps5upload.json`)
+- **License:** `GPL-3.0`
+
 ### `pswloader` (`profiles/pswloader.json`) — Noncommercial Notice
 - **Upstream:** [mr-Native/PSWloader](https://github.com/mr-Native/PSWloader) (pinned tag in `profiles/pswloader.json`)
 - **License:** **`PolyForm-Noncommercial-1.0.0`** — <https://polyformproject.org/licenses/noncommercial/1.0.0>

@@ -93,28 +93,8 @@ jobs:
           set -euo pipefail
           branch="auto/catalog-updates"
 
-          pr_title="$(python3 - <<'PY'
-import json
-d = json.load(open("applied.json"))
-items = d["applied"]
-if len(items) == 1:
-    it = items[0]
-    print(f"chore(catalog): update {it['app_name']} to {it['new_tag']}")
-elif len(items) <= 3:
-    names = ", ".join(f"{it['app_name']} {it['new_tag']}" for it in items)
-    print(f"chore(catalog): update {names}")
-else:
-    print(f"chore(catalog): update {len(items)} catalog apps")
-PY
-)"
-
-          commit_body="$(python3 - <<'PY'
-import json
-d = json.load(open("applied.json"))
-for it in d["applied"]:
-    print(f"- {it['profile']} ({it['app_name']}): {it['old_tag']} -> {it['new_tag']} ({it['sha256'][:16]})")
-PY
-)"
+          pr_title="$(python3 -c 'import json; it=json.load(open("applied.json"))["applied"]; print("chore(catalog): update %s to %s" % (it[0]["app_name"], it[0]["new_tag"]) if len(it)==1 else ("chore(catalog): update " + ", ".join("%s %s" % (x["app_name"], x["new_tag"]) for x in it) if len(it)<=3 else "chore(catalog): update %d catalog apps" % len(it)))')"
+          commit_body="$(python3 -c 'import json; it=json.load(open("applied.json"))["applied"]; print("\n".join("- %s (%s): %s -> %s (%s)" % (x["profile"], x["app_name"], x["old_tag"], x["new_tag"], x["sha256"][:16]) for x in it))')"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -136,7 +116,7 @@ PY
           fi
 
       - name: Close stale automated PR when everything is up to date
-        if: steps.apply.outputs.changed == 'false' && (inputs.profile == '' || inputs.profile == null)
+        if: steps.apply.outputs.changed == 'false' && inputs.profile == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

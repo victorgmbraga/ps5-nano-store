@@ -9,6 +9,7 @@
 
 ## Catalog Updates (rolling `catalog` release — no Store binary bump required)
 
+* Added **PS5Upload** (`ps5upload`, `WKUP00001`, `:18201`, AVA1 `:9120`, Minion Web UI `:9180`, suppresses `PSUP00001`) by **PhantomPtr** (`phantomptr/ps5upload` `v14.0.1`) with a custom SVG icon (`assets/ps5upload-icon.svg`).
 * Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4` to `v1.4.1` (same `r6.2.58` loader revision with updated version labels; the upstream MediaTek Wi-Fi and health-check fixes ship in its Windows-side Updater).
 * Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4-PRE3.1` to `v1.4` (PS5 Pro support, NAGi 39v10 GPU driver stack, redesigned Dashboard UI, and display/hardware improvements).
 * Added 8 curated utility apps to the rolling `catalog` release with custom SVG icons (loaded dynamically by **Nano Store `v3`** via `icons.json`) and automatic Web UI routing / duplicate shortcut suppression:
