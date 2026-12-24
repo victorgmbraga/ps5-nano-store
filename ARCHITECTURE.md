@@ -1,7 +1,7 @@
 # PS5 Nano Store architecture
 
 This repository provides **PS5 Nano Store** — an on-console online catalog,
-installer, batch updater, and uninstaller — together with a curated set of
+installer, and batch updater — together with a curated set of
 offline PS5 homescreen WebKit payload launchers built on
 `third_party/ps5-webkit-remote-loader`. Remote-loader owns WebKit, the Wobkot
 firmware implementation, native-call ROP, Relapse, and the payload runtime, as
@@ -125,7 +125,7 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
 
 ## PS5 Nano Store
 
-`store/` implements the on-console app store, batch updater, and uninstaller
+`store/` implements the on-console app store, installer, and batch updater
 (`nano-store_v*.elf`):
 
 1. **Fullscreen Loopback UI (`127.0.0.1:18199`):** On startup, `store/main.c`
@@ -134,12 +134,12 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
    (`assets_browser_fullscreen.h`) via `puff()` and runs it in a child process
    (best-effort, RAM-only 1920×1080 browser layout patch) before launching
    `http://127.0.0.1:18199/`. `store/http_server.c` serves the full-width,
-   self-contained `frontend/store/index.html` UI (sorting installed apps ahead
-   of not-installed ones, with local SVG icons embedded as data URIs plus
-   dynamic catalog icon loading via `GET /api/icons`) and exposes
-   `GET /api/status` plus hardened `POST` + `X-WKALI-Request: 1` +
+   self-contained `frontend/store/index.html` UI (all action buttons in the top
+   bar, sorting installed apps ahead of not-installed ones, with local SVG icons
+   embedded as data URIs plus dynamic catalog icon loading via `GET /api/icons`)
+   and exposes `GET /api/status` plus hardened `POST` + `X-WKALI-Request: 1` +
    origin-checked action endpoints (`/api/refresh`, `/api/install`,
-   `/api/update-all`, `/api/uninstall`, `/api/exit`).
+   `/api/update-all`, `/api/exit`).
 2. **Federated Decoupled Catalog & Verified HTTPS:** `store/http_server.c`
    fetches and merges `manifest.json` from both
    `https://github.com/victorgmbraga/ps5-nano-jb/releases/latest/download/manifest.json`
@@ -177,22 +177,19 @@ only `WKALI_PORT`'s origin in `ApplicationCache.db`, and relaunches with
    allow-list and 32 MiB cap), verify its SHA-256 digest (`store/sha256.c`),
    spawn the installer ELF via `elfldr_spawn()` (`store/ps5_exec.c`) waiting
    for exit, write `nano_meta.txt`, remove the temporary ELF, wait for the
-   child browser to exit before the next item, and reopen the Store UI with a
-   per-app summary. Native PS5 homebrew archives (`kind=homebrew_zip`, declared
+   child browser to exit before the next item, reload HomeUI in place, and post
+   a PS5 completion notification while keeping the browser closed (and stopping
+   `wkmg.elf` if `nano-store` itself was updated so the next launch loads the
+   new binary). Native PS5 homebrew archives (`kind=homebrew_zip`, declared
    in the backward-compatible top-level `"packages"` array of `manifest.json`,
    e.g. **ProsperoStore** `PPSA99000`) download directly from their pinned
-   upstream GitHub release URL (256 MiB cap), verify SHA-256, and extract
-   without closing the browser via `store/zip_extract.c` (Stored/DEFLATE via
-   `puff()`, IEEE CRC-32 checks, path-traversal/symlink/zip-bomb guards,
-   `0777` permissions, `eboot.bin` + `sce_sys/param.json` check, and atomic
-   staging swap into `/data/homebrew/<TITLE_ID>` for ShadowMountPlus).
-5. **Safe Uninstallation:** `/api/uninstall` validates `title_id` strictly
-   against managed Title IDs (rejecting retail/system/upstream IDs), calls
-   `sceAppInstUtilAppUnInstall()`, removes residual files under
-   `/user/app/<title_id>` (and `/data/homebrew/<title_id>` for `homebrew_zip`
-   packages) without following symlinks, and releases duplicate suppression
-   markers (both `ps5-nano-store:` and legacy `ps5-nano-loader:`).
-6. **Homescreen Shortcut (`profiles/nano-store.json`):** The `nano-store`
+   upstream GitHub release URL (256 MiB cap), verify SHA-256, extract via
+   `store/zip_extract.c` (Stored/DEFLATE via `puff()`, IEEE CRC-32 checks,
+   path-traversal/symlink/zip-bomb guards, `0777` permissions, `eboot.bin` +
+   `sce_sys/param.json` check, and atomic staging swap into
+   `/data/homebrew/<TITLE_ID>` for ShadowMountPlus), notify, and close the
+   browser when done.
+5. **Homescreen Shortcut (`profiles/nano-store.json`):** The `nano-store`
    profile (`WKMG00001`, AppCache port `18191`, thread `wkmn.elf`) builds
    `store.elf` and embeds it raw-DEFLATE compressed into a standalone Media-tab
    shortcut (`nano-store-shortcut_v*.elf`), allowing cold-boot launch without a

@@ -824,19 +824,6 @@ int manager_parse_ids_request(const char *json,
     return found ? (int)count : -1;
 }
 
-int manager_parse_title_id_request(const char *json,
-                                   size_t json_len,
-                                   char out_tid[16]) {
-    if (!json || json_len == 0 || !out_tid) return -1;
-    char tmp[16] = {0};
-    if (manager_json_extract_string(json, json_len, "title_id", tmp, sizeof(tmp)) != 0) {
-        return -1;
-    }
-    if (!valid_title_id(tmp)) return -1;
-    snprintf(out_tid, 16, "%s", tmp);
-    return 0;
-}
-
 int manager_parse_force_request(const char *json, size_t json_len) {
     if (!json || json_len == 0) return 0;
     JsonCursor c = { json, json + json_len };

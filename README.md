@@ -14,7 +14,7 @@
 
 WebKit exploits are usually loaded by pointing the PS5's DNS at a third-party server. If that server goes down, changes, or disappears, your setup breaks. PS5 Nano Store replaces it with an on-console catalog (**Nano Store**) and a set of small, single-purpose homescreen shortcuts:
 
-- **One store for everything.** From the homescreen (or a single ELF), browse, install, batch-update, or uninstall the utility shortcuts and **[PS5 Nano JB](https://github.com/victorgmbraga/ps5-nano-jb)** over verified HTTPS. Legacy `ps5-nano-loader` / **Nano Manager** installs are migrated automatically.
+- **One store for everything.** From the homescreen (or a single ELF), browse, install, or batch-update the utility shortcuts and **[PS5 Nano JB](https://github.com/victorgmbraga/ps5-nano-jb)** over verified HTTPS. Legacy `ps5-nano-loader` / **Nano Manager** installs are migrated automatically.
 - **Fully offline after setup.** Each shortcut's files live in the console's local HTML5 AppCache, so no PC, DNS server, external host, or internet connection is needed to launch it (Wobkot Relapse runs fully offline).
 - **Silent, one-shot launch.** Each shortcut embeds a pinned, SHA-256-verified ELF. Opening it runs the WebKit exploit on a blank screen, spawns the payload in its own process, applies a RAM-only `SceShellCore` crash guard, and returns to Home.
 - **One shortcut per Web UI app** (🌐 in the [table below](#included-shortcuts)). The same tile is both launcher and Web UI opener: on first launch it runs the exploit, suppresses duplicate upstream shortcuts, and opens the Web UI; later launches in the same boot detect the running loopback server and go straight to the Web UI without re-running the exploit.
@@ -197,7 +197,7 @@ Install or update it in any of these ways:
 
 You need an existing jailbreak and payload loader (e.g. `elfldr`) to send the first ELF.
 
-### Option A: Nano Store *(recommended: install, update, and uninstall on the console)*
+### Option A: Nano Store *(recommended: install and update on the console)*
 
 1. Download from [Releases](https://github.com/victorgmbraga/ps5-nano-store/releases) either:
    - `nano-store-shortcut_vN.elf`: installs the permanent **Nano Store** tile (`WKMG00001`, Media tab) so you can open it later without a PC. It cleanly replaces any previous **Nano Manager** tile.
@@ -206,8 +206,8 @@ You need an existing jailbreak and payload loader (e.g. `elfldr`) to send the fi
 3. Open **Nano Store** (`http://127.0.0.1:18199/`). It fetches `manifest.json` from both [ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb) and `ps5-nano-store` over verified HTTPS and scans installed shortcuts under `/user/app/`. Then:
    - **Install Selected:** installs **Nano JB** and/or any Media-tab utilities you selected.
    - **Update Installed:** updates every installed shortcut to its repo's latest release, including legacy `ps5-nano-loader` / **Nano Manager** and retired `kstuff-*` variant installs.
-   - **Uninstall:** removes any managed **Nano Store** / **Nano JB** shortcut (also works offline).
-4. Changes apply immediately: **Nano Store** clears `NPXS40002`'s query cache and reloads the homescreen in place. If a firmware doesn't support the in-place reload, reboot once.
+   - To uninstall any app later, delete it directly from the PS5 homescreen.
+4. Changes apply immediately: **Nano Store** clears `NPXS40002`'s query cache, reloads the homescreen in place, shows a PS5 completion notification, and stays closed on the homescreen. If a firmware doesn't support the in-place reload, reboot once.
 
 ### Option B: Single shortcut installer *(offline)*
 

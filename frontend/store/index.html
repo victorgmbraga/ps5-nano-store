@@ -201,33 +201,6 @@
       background: linear-gradient(135deg, #fbbf24 0%, #fde047 100%);
     }
 
-    .btn-danger-ghost {
-      min-height: 32px;
-      padding: 5px 11px;
-      font-size: 12px;
-      border-radius: 9px;
-      background: rgba(248, 113, 113, 0.1);
-      border-color: rgba(248, 113, 113, 0.28);
-      color: #fca5a5;
-    }
-
-    .btn-danger-ghost:hover:not(:disabled) {
-      background: rgba(248, 113, 113, 0.22);
-      border-color: rgba(248, 113, 113, 0.65);
-      color: #fff;
-    }
-
-    .btn-danger-confirm {
-      min-height: 32px;
-      padding: 5px 11px;
-      font-size: 12px;
-      border-radius: 9px;
-      background: #dc2626;
-      border-color: #fca5a5;
-      color: #fff;
-      font-weight: 700;
-    }
-
     .btn-subtle {
       min-height: 34px;
       padding: 6px 12px;
@@ -366,9 +339,20 @@
       display: flex;
       -webkit-align-items: center;
       align-items: center;
-      -webkit-justify-content: flex-end;
-      justify-content: flex-end;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      grid-gap: 10px;
+      gap: 10px;
       margin-bottom: 12px;
+    }
+
+    .catalog-tools-buttons {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
     }
 
     .grid-apps {
@@ -562,29 +546,6 @@
       color: var(--dim);
     }
 
-    /* Footer Action Bar (in normal flow so it never covers cards) */
-    .actionbar {
-      margin-top: 8px;
-      background: rgba(10, 19, 38, 0.94);
-      border: 1px solid rgba(120, 178, 255, 0.24);
-      border-radius: 16px;
-      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
-    }
-
-    .actionbar-inner {
-      padding: 16px 20px;
-      display: -webkit-flex;
-      display: flex;
-      -webkit-align-items: center;
-      align-items: center;
-      -webkit-justify-content: space-between;
-      justify-content: space-between;
-      -webkit-flex-wrap: wrap;
-      flex-wrap: wrap;
-      grid-gap: 12px;
-      gap: 12px;
-    }
-
     .selection-summary {
       font-size: 14px;
       color: var(--muted);
@@ -592,17 +553,6 @@
 
     .selection-summary strong {
       color: var(--text);
-    }
-
-    .actionbar-buttons {
-      display: -webkit-flex;
-      display: flex;
-      -webkit-align-items: center;
-      align-items: center;
-      -webkit-flex-wrap: wrap;
-      flex-wrap: wrap;
-      grid-gap: 10px;
-      gap: 10px;
     }
 
     .empty-state {
@@ -632,7 +582,9 @@
         </div>
       </div>
       <div class="top-actions">
-        <button type="button" class="btn btn-update" id="btnTopUpdate" disabled>Update Installed</button>
+        <button type="button" class="btn btn-primary" id="btnInstallSel" disabled>Install Selected</button>
+        <button type="button" class="btn btn-update" id="btnUpdateAll" disabled>Update Installed</button>
+        <button type="button" class="btn" id="btnReinstall" disabled>Reinstall All</button>
         <button type="button" class="btn" id="btnRefresh">Refresh</button>
         <button type="button" class="btn" id="btnExit">Exit</button>
       </div>
@@ -649,8 +601,13 @@
     <main id="catalogView" class="hidden">
       <section class="section" id="appsSection">
         <div class="catalog-tools">
-          <button type="button" class="btn btn-subtle" id="btnSelectAll">Select All</button>
-          <button type="button" class="btn btn-subtle" id="btnClearSel">Clear Selection</button>
+          <div class="selection-summary" id="selectionSummary">
+            Select apps below to install, or update installed apps from the top bar.
+          </div>
+          <div class="catalog-tools-buttons">
+            <button type="button" class="btn btn-subtle" id="btnSelectAll">Select All</button>
+            <button type="button" class="btn btn-subtle" id="btnClearSel">Clear Selection</button>
+          </div>
         </div>
         <div class="grid-apps" id="appsGrid"></div>
       </section>
@@ -661,25 +618,12 @@
         <div>
           <h2 class="section-title">Locally Installed Apps (Offline Mode)</h2>
           <p class="section-desc">
-            Detected under <code>/user/app/</code> and <code>/data/homebrew/</code>. You can still uninstall managed apps while offline.
+            Detected under <code>/user/app/</code> and <code>/data/homebrew/</code>. Connect to the internet and press Refresh to install or update apps.
           </p>
         </div>
       </div>
       <div class="grid-apps" id="offlineGrid"></div>
     </section>
-
-    <footer class="actionbar">
-      <div class="actionbar-inner">
-        <div class="selection-summary" id="selectionSummary">
-          Select apps above to install, or update all installed apps.
-        </div>
-        <div class="actionbar-buttons">
-          <button type="button" class="btn" id="btnReinstall" disabled>Reinstall All</button>
-          <button type="button" class="btn btn-update" id="btnUpdateAll" disabled>Update Installed</button>
-          <button type="button" class="btn btn-primary" id="btnInstallSel" disabled>Install Selected</button>
-        </div>
-      </div>
-    </footer>
   </div>
 
   <script>
@@ -725,7 +669,6 @@
     var state = {
       status: null,
       selectedApps: {},
-      confirmUninstallTid: null,
       dismissedJobSummary: '',
       flash: null,
       busyRequest: false,
@@ -923,13 +866,6 @@
       }
       meta.innerHTML = pills.join('');
 
-      var topUpd = document.getElementById('btnTopUpdate');
-      var canUpdate = s.manifest_state === 'ready' && s.updates_count > 0 && !isBusy();
-      topUpd.disabled = !canUpdate;
-      topUpd.textContent = s.updates_count > 0
-        ? 'Update Installed (' + s.updates_count + ')'
-        : 'Update Installed';
-
       document.getElementById('btnRefresh').disabled = isBusy() || s.manifest_state === 'loading';
       document.getElementById('btnExit').disabled = isBusy();
     }
@@ -992,14 +928,14 @@
             : (job.stage === 'extracting'
               ? 'Extracting package to /data/homebrew (0777)...'
               : (job.stage === 'installing'
-                ? 'Installing shortcut (the PS5 browser will reopen automatically)...'
+                ? 'Installing shortcut (Nano Store will stay closed when finished)...'
                 : (job.stage === 'reloading'
                   ? 'Reloading PS5 home screen...'
                   : 'Preparing batch operation...'))));
 
         var jobHint = job.stage === 'extracting'
-          ? 'Unpacking verified archive directly into /data/homebrew/ without closing the browser.'
-          : 'The browser closes briefly for shortcut installers and reopens when finished.';
+          ? 'Unpacking verified archive into /data/homebrew/. Nano Store will close when finished.'
+          : 'Nano Store closes during shortcut installs and stays closed when finished.';
 
         jobEl.className = 'banner info';
         jobEl.innerHTML =
@@ -1068,20 +1004,10 @@
              '</span>';
     }
 
-    function uninstallButtonHtml(tid) {
-      var confirming = state.confirmUninstallTid === tid;
-      return '<button type="button" class="btn ' +
-        (confirming ? 'btn-danger-confirm' : 'btn-danger-ghost') +
-        '" data-uninstall="' + escapeHtml(tid) + '"' + (isBusy() ? ' disabled' : '') + '>' +
-        (confirming ? 'Confirm?' : 'Uninstall') +
-      '</button>';
-    }
-
     function buildCardHtml(p, isRadio, selected, releaseVersion) {
       var cls = 'card' + (selected ? ' selected' : '') + (isBusy() ? ' disabled' : '');
       var checkMark = selected ? (isRadio ? '&#9679;' : '&#10003;') : '';
       var sizeTxt = formatSize(p.size);
-      var showUninstall = p.installed;
       var author = authorName(p);
 
       return (
@@ -1102,7 +1028,6 @@
               statusBadgeHtml(p, releaseVersion) +
               '<span class="code-tag">' + escapeHtml(p.title_id) + (sizeTxt ? ' &middot; ' + sizeTxt : '') + '</span>' +
             '</div>' +
-            (showUninstall ? uninstallButtonHtml(p.title_id) : '') +
           '</div>' +
         '</div>'
       );
@@ -1111,14 +1036,10 @@
     function bindCardInteractions(container) {
       var cards = container.querySelectorAll('.card[data-profile]');
       for (var i = 0; i < cards.length; i++) {
-        cards[i].onclick = function (ev) {
-          if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-uninstall')) {
-            return;
-          }
+        cards[i].onclick = function () {
           if (isBusy()) return;
           var id = this.getAttribute('data-profile');
           var prof = findProfileById(id);
-          state.confirmUninstallTid = null;
           if (state.selectedApps[id]) {
             delete state.selectedApps[id];
           } else {
@@ -1133,24 +1054,7 @@
             state.selectedApps[id] = true;
           }
           renderCatalog();
-          renderActionBar();
-        };
-      }
-
-      var unBtns = container.querySelectorAll('[data-uninstall]');
-      for (var j = 0; j < unBtns.length; j++) {
-        unBtns[j].onclick = function (ev) {
-          ev.stopPropagation();
-          if (isBusy()) return;
-          var tid = this.getAttribute('data-uninstall');
-          if (state.confirmUninstallTid !== tid) {
-            state.confirmUninstallTid = tid;
-            renderCatalog();
-            renderOffline();
-            return;
-          }
-          state.confirmUninstallTid = null;
-          doUninstall(tid);
+          renderActionControls();
         };
       }
     }
@@ -1245,16 +1149,14 @@
               '<div class="foot-left">' + verBadge +
                 '<span class="code-tag">' + escapeHtml(item.title_id) + '</span>' +
               '</div>' +
-              uninstallButtonHtml(item.title_id) +
             '</div>' +
           '</div>'
         );
       }
       grid.innerHTML = cards.join('');
-      bindCardInteractions(grid);
     }
 
-    function renderActionBar() {
+    function renderActionControls() {
       var s = state.status;
       var ids = getSelectedIds();
       var profiles = getProfiles();
@@ -1273,7 +1175,7 @@
         summary.innerHTML = '<strong>' + s.updates_count + ' installed app' +
           (s.updates_count === 1 ? '' : 's') + '</strong> can be updated to the latest release.';
       } else {
-        summary.textContent = 'Select apps above to install, or update all installed apps.';
+        summary.textContent = 'Select apps below to install, or update installed apps from the top bar.';
       }
 
       var ready = s && s.manifest_state === 'ready';
@@ -1298,7 +1200,7 @@
       renderBanners();
       renderCatalog();
       renderOffline();
-      renderActionBar();
+      renderActionControls();
     }
 
     function schedulePoll() {
@@ -1337,7 +1239,6 @@
     function doRefresh() {
       if (isBusy()) return;
       state.flash = null;
-      state.confirmUninstallTid = null;
       state.iconsLoadedForStamp = '';
       state.busyRequest = true;
       renderAll();
@@ -1354,7 +1255,6 @@
       var ids = getSelectedIds();
       if (ids.length === 0 || isBusy()) return;
       state.flash = null;
-      state.confirmUninstallTid = null;
       state.dismissedJobSummary = '';
       state.busyRequest = true;
       renderAll();
@@ -1377,7 +1277,6 @@
     function doUpdateAll(force) {
       if (isBusy()) return;
       state.flash = null;
-      state.confirmUninstallTid = null;
       state.dismissedJobSummary = '';
       state.busyRequest = true;
       renderAll();
@@ -1394,28 +1293,6 @@
       }).catch(function () {
         state.busyRequest = false;
         showFlash('error', 'Connection lost while starting update.');
-        renderAll();
-      });
-    }
-
-    function doUninstall(tid) {
-      if (isBusy()) return;
-      state.flash = null;
-      state.busyRequest = true;
-      renderAll();
-      apiPost('/api/uninstall', { title_id: tid }).then(function (res) {
-        state.busyRequest = false;
-        if (!res.ok) {
-          showFlash('error', (res.data && res.data.error) || 'Uninstall failed for ' + tid);
-        } else if (res.data && res.data.reloaded) {
-          showFlash('success', 'Uninstalled ' + tid + '. Home screen reloaded.');
-        } else {
-          showFlash('success', 'Uninstalled ' + tid + '. Reboot PS5 if the icon stays cached on the homescreen.');
-        }
-        fetchStatus();
-      }).catch(function () {
-        state.busyRequest = false;
-        showFlash('error', 'Connection lost while uninstalling ' + tid);
         renderAll();
       });
     }
@@ -1459,7 +1336,6 @@
 
     document.getElementById('btnRefresh').onclick = doRefresh;
     document.getElementById('btnExit').onclick = doExit;
-    document.getElementById('btnTopUpdate').onclick = function () { doUpdateAll(false); };
     document.getElementById('btnUpdateAll').onclick = function () { doUpdateAll(false); };
     document.getElementById('btnReinstall').onclick = function () { doUpdateAll(true); };
     document.getElementById('btnInstallSel').onclick = doInstallSelected;
@@ -1477,13 +1353,13 @@
         }
       }
       renderCatalog();
-      renderActionBar();
+      renderActionControls();
     };
     document.getElementById('btnClearSel').onclick = function () {
       if (isBusy()) return;
       state.selectedApps = {};
       renderCatalog();
-      renderActionBar();
+      renderActionControls();
     };
 
     fetchStatus();

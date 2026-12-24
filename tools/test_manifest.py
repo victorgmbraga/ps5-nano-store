@@ -425,7 +425,7 @@ def test_store_assets_and_ui_js():
         "Store UI must render Nano JB and other apps in a single unified grid without category sections",
     )
     require(
-        "job.stage === 'reloading'" in html_text and "res.data.reloaded" in html_text,
+        "job.stage === 'reloading'" in html_text,
         "Store UI must handle in-place HomeUI reload status",
     )
     require(
@@ -437,11 +437,22 @@ def test_store_assets_and_ui_js():
         "Store UI must use full-width layout and sort installed apps first",
     )
     require(
+        'class="actionbar"' not in html_text
+        and 'id="btnTopUpdate"' not in html_text
+        and 'id="btnInstallSel"' in html_text
+        and 'id="btnUpdateAll"' in html_text
+        and 'id="btnReinstall"' in html_text
+        and 'id="btnRefresh"' in html_text
+        and 'id="btnExit"' in html_text,
+        "Store UI must place all action buttons in the top bar with no bottom actionbar",
+    )
+    require(
         "/api/install" in html_text
         and "/api/update-all" in html_text
-        and "/api/uninstall" in html_text
-        and "/api/icons" in html_text,
-        "Store UI missing expected API routes",
+        and "/api/icons" in html_text
+        and "/api/uninstall" not in html_text
+        and "data-uninstall" not in html_text,
+        "Store UI must expose install/update/icons routes without uninstall",
     )
 
     # Syntax-check the inline <script> block and verify sortProfilesForDisplay behavior with Node.js.

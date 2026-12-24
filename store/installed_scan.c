@@ -10,23 +10,6 @@
 #include "installed_scan.h"
 #include "manifest_parse.h"
 
-static const char *const k_builtin_title_ids[] = {
-    "WKKS00001", /* kstuff-ng & combo variants */
-    "WKPW00001", /* PSWloader */
-    "WKLN00001", /* PS5 Linux */
-    "WKEL00001", /* ELF Loader */
-    "WKFT00001", /* FTP Server */
-    "WKWS00001", /* Web Server */
-    "WKSM00001", /* SMB Server */
-    "WKFM00001", /* File Manager */
-    "WKSV00001", /* PS5Save */
-    "WKMG00001", /* Nano Store */
-};
-
-static const char *const k_builtin_homebrew_title_ids[] = {
-    "PPSA99000", /* ProsperoStore */
-};
-
 static void trim_crlf(char *s) {
     size_t len = strlen(s);
     while (len > 0 && (s[len - 1] == '\r' || s[len - 1] == '\n' ||
@@ -356,46 +339,6 @@ int manager_validate_install_selection(const ManagerManifest *m,
         snprintf(seen_ids[seen], 48, "%s", p->id);
         snprintf(seen_tids[seen], 16, "%s", p->title_id);
         seen++;
-    }
-    return 0;
-}
-
-int manager_is_known_homebrew_title_id(const ManagerManifest *m, const char *title_id) {
-    if (!title_id || strlen(title_id) != 9) return 0;
-    if (strncmp(title_id, "NPXS", 4) == 0 ||
-        strcmp(title_id, "WKAL00001") == 0 ||
-        strcmp(title_id, "WKRL00001") == 0) {
-        return 0;
-    }
-    if (m) {
-        for (size_t i = 0; i < m->profile_count; i++) {
-            if (m->profiles[i].kind == MANAGER_KIND_HOMEBREW_ZIP &&
-                strcmp(m->profiles[i].title_id, title_id) == 0) {
-                return 1;
-            }
-        }
-    }
-    for (size_t i = 0; i < sizeof(k_builtin_homebrew_title_ids) / sizeof(k_builtin_homebrew_title_ids[0]); i++) {
-        if (strcmp(k_builtin_homebrew_title_ids[i], title_id) == 0) return 1;
-    }
-    return 0;
-}
-
-int manager_is_known_title_id(const ManagerManifest *m, const char *title_id) {
-    if (!title_id || strlen(title_id) != 9) return 0;
-    if (strcmp(title_id, "WKAL00001") == 0 || strcmp(title_id, "WKRL00001") == 0) {
-        return 0;
-    }
-    for (size_t i = 0; i < sizeof(k_builtin_title_ids) / sizeof(k_builtin_title_ids[0]); i++) {
-        if (strcmp(k_builtin_title_ids[i], title_id) == 0) return 1;
-    }
-    if (manager_is_known_homebrew_title_id(m, title_id)) {
-        return 1;
-    }
-    if (m) {
-        for (size_t i = 0; i < m->profile_count; i++) {
-            if (strcmp(m->profiles[i].title_id, title_id) == 0) return 1;
-        }
     }
     return 0;
 }

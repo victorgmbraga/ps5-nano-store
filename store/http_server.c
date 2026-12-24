@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* Hardened loopback HTTP server & batch install/update/uninstall worker for
+/* Hardened loopback HTTP server & batch install/update worker for
  * PS5 Nano Store. */
 
 #include <pthread.h>
@@ -20,7 +20,6 @@
 #include "manifest_parse.h"
 #include "net_client.h"
 #include "ps5_exec.h"
-#include "ps5_launcher.h"
 #include "sha256.h"
 #include "wkali_version.h"
 #include "zip_extract.h"
@@ -350,6 +349,7 @@ static void *batch_worker(void *arg) {
     size_t fail_count = 0;
     size_t shortcuts_ok = 0;
     size_t packages_ok = 0;
+    int self_updated = 0;
 
     for (size_t i = 0; i < args->count; i++) {
         const ManagerProfile *p = &args->items[i];
@@ -421,6 +421,10 @@ static void *batch_worker(void *arg) {
                         (void)manager_write_meta(MANAGER_APPS_ROOT, p, target_ver);
                         item_ok = 1;
                         shortcuts_ok++;
+                        if (strcmp(p->id, "nano-store") == 0 ||
+                            strcmp(p->title_id, "WKMG00001") == 0) {
+                            self_updated = 1;
+                        }
                     } else {
                         snprintf(err, sizeof(err), "App directory missing after install");
                     }
@@ -488,11 +492,11 @@ static void *batch_worker(void *arg) {
     } else {
         if (home_reloaded) {
             snprintf(g_job.summary, sizeof(g_job.summary),
-                     "%zu/%zu completed (%zu failed). Home screen reloaded. Check results below.",
+                     "%zu/%zu completed (%zu failed). Home screen reloaded. Open Nano Store to check results.",
                      ok_count, args->count, fail_count);
         } else {
             snprintf(g_job.summary, sizeof(g_job.summary),
-                     "%zu/%zu completed (%zu failed). Check results below.",
+                     "%zu/%zu completed (%zu failed). Open Nano Store to check results.",
                      ok_count, args->count, fail_count);
         }
     }
@@ -502,15 +506,20 @@ static void *batch_worker(void *arg) {
 
     installer_notify("PS5 Nano Store: %s", toast);
 
-    if (has_shortcuts) {
-        /* Re-open Store UI in the PS5 browser so the user sees the final report. */
-        (void)wkal_wait_browser_closed(5000u);
-        usleep(500000);
-        if (atomic_load(&g_manager_keep_running)) {
-            char url[128];
-            snprintf(url, sizeof(url), "http://127.0.0.1:%d/", MANAGER_PORT);
-            (void)ps5_launch_browser(url);
-        }
+    /* Keep Nano Store closed after install/update completes (no browser reopen).
+     * For package-only batches where the browser stayed open during extraction,
+     * close it now so the user lands back on the PS5 homescreen. */
+    if (!has_shortcuts) {
+        usleep(400000);
+        (void)wkal_close_browser();
+    }
+
+    if (self_updated) {
+        /* Stop this daemon after a self-update so the next launch from the
+         * homescreen loads the newly installed Store binary instead of
+         * fast-pathing to the previous daemon on 127.0.0.1:18199. */
+        installer_log("[WKMG] Nano Store self-updated; stopping daemon so next launch loads new version.\n");
+        atomic_store(&g_manager_keep_running, 0);
     }
 
     free(args);
@@ -682,8 +691,8 @@ static char *build_status_json(void) {
     sb_appendf(&sb, "],\"installed_count\":%zu,\"updates_count\":%zu",
                installed_total, updates_total);
 
-    /* Local-only fallback list of installed built-in Title IDs (allows uninstall
-     * even when offline or before manifest loads). */
+    /* Local-only fallback list of installed built-in Title IDs (displayed in
+     * offline mode before the online manifest loads). */
     static const char *const k_local_tids[] = {
         "WKKS00001", "WKPW00001", "WKLN00001", "WKEL00001",
         "WKFT00001", "WKWS00001", "WKSM00001", "WKFM00001",
@@ -947,42 +956,6 @@ enum MHD_Result manager_http_on_request(void *cls,
             char ok_buf[96];
             snprintf(ok_buf, sizeof(ok_buf), "{\"ok\":true,\"queued\":%zu}", count);
             return queue_json(conn, MHD_HTTP_ACCEPTED, origin, ok_buf, 0);
-        }
-
-        if (strcmp(url, "/api/uninstall") == 0) {
-            char tid[16] = "";
-            if (manager_parse_title_id_request(st->body, st->len, tid) != 0) {
-                return queue_error_json(conn, MHD_HTTP_BAD_REQUEST, origin, "Invalid title_id");
-            }
-            pthread_mutex_lock(&g_lock);
-            if (g_job.running) {
-                pthread_mutex_unlock(&g_lock);
-                return queue_error_json(conn, MHD_HTTP_CONFLICT, origin,
-                                        "Cannot uninstall while an install/update job is running");
-            }
-            int allowed = manager_is_known_title_id(g_manifest_loaded ? &g_manifest : NULL, tid);
-            int is_homebrew = manager_is_known_homebrew_title_id(g_manifest_loaded ? &g_manifest : NULL, tid);
-            pthread_mutex_unlock(&g_lock);
-
-            if (!allowed) {
-                return queue_error_json(conn, MHD_HTTP_FORBIDDEN, origin,
-                                        "Title ID is not managed by PS5 Nano Store");
-            }
-
-            char err[160] = "";
-            int uninst_rc = is_homebrew
-                                ? manager_uninstall_homebrew(MANAGER_APPS_ROOT, MANAGER_HOMEBREW_ROOT,
-                                                             tid, err, sizeof(err))
-                                : manager_uninstall_title(MANAGER_APPS_ROOT, tid, err, sizeof(err));
-            if (uninst_rc != 0) {
-                return queue_error_json(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, origin, err);
-            }
-            int reloaded = (manager_reload_homescreen() == 0);
-            installer_notify(reloaded ? "Uninstalled %s (home reloaded)" : "Uninstalled %s", tid);
-            return queue_json(conn, MHD_HTTP_OK, origin,
-                              reloaded ? "{\"ok\":true,\"reloaded\":true}"
-                                       : "{\"ok\":true,\"reloaded\":false}",
-                              0);
         }
 
         if (strcmp(url, "/api/exit") == 0) {

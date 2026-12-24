@@ -158,7 +158,7 @@ $(ELF): registry icons $(EXTRA_ELF_OBJS) $(SRCS) $(wildcard include/*.h) $(wildc
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS) include/file_registry.c $(EXTRA_ELF_OBJS) $(LIBS)
 	$(STRIP) $@
 
-# Online App Store / Installer / Updater / Uninstaller ELF (nano-store_v*.elf).
+# Online App Store / Installer / Updater ELF (nano-store_v*.elf).
 STORE_BUILD := build/store
 STORE_HTML_H := $(STORE_BUILD)/assets_index_html.h
 STORE_CA_H := $(STORE_BUILD)/assets_cacert_pem.h
@@ -184,7 +184,6 @@ STORE_SRCS := \
 	store/dns_fallback_ps5.c \
 	store/ps5_exec.c \
 	store/zip_extract.c \
-	src/app_suppress.c \
 	src/browser_close.c \
 	src/home_placement.c \
 	launcher/shellui_hide.c \
@@ -206,7 +205,7 @@ STORE_LIBS := \
 	$(TARGET)/lib/libmbedcrypto.a \
 	$(TARGET)/lib/libmicrohttpd.a \
 	-L$(TARGET)/lib -lpthread \
-	-lSceNetCtl -lSceUserService -lSceSystemService -lSceAppInstUtil \
+	-lSceNetCtl -lSceUserService -lSceSystemService \
 	-lSceHttp2 -lSceSsl -lSceNet
 
 $(STORE_STUB_BOOT_O): launcher/shellui_hide_boot.S include/shellui_hide_shared.h
@@ -237,7 +236,7 @@ $(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H): frontend/store/index.html $(wildcar
 store: $(STORE_ELF)
 manager: store
 
-$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/app_suppress.h include/browser_close.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
+$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/browser_close.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
 	$(CC) $(STORE_CFLAGS) $(STORE_LDFLAGS) -o $@ $(STORE_SRCS) $(SQLITE_OBJ) $(STORE_LIBS)
 	$(STRIP) $@
 

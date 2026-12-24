@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* PS5 Nano Store - Online App Store, Installer, Updater & Uninstaller.
+/* PS5 Nano Store - Online App Store, Installer & Updater.
  *
  * Runs a loopback-only HTTP UI on 127.0.0.1:18199, fetches the latest release
  * manifest.json catalogs from GitHub Releases over verified HTTPS (libcurl +

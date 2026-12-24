@@ -70,10 +70,3 @@ int manager_validate_install_selection(const ManagerManifest *m,
                                        size_t count,
                                        char *err_buf,
                                        size_t err_cap);
-
-/* Returns 1 if title_id is an allowed PS5 Nano Store / Nano JB shortcut or
- * managed homebrew_zip package Title ID. */
-int manager_is_known_title_id(const ManagerManifest *m, const char *title_id);
-
-/* Returns 1 if title_id is a managed native PS5 homebrew_zip package Title ID. */
-int manager_is_known_homebrew_title_id(const ManagerManifest *m, const char *title_id);

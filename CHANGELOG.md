@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **Streamlined top-bar Store UI, no in-app uninstall, and stay-closed post-install flow:** Removed app uninstallation from **Nano Store** (UI cards, offline mode, and `/api/uninstall` backend route, since apps can be deleted directly from the PS5 homescreen), moved all action buttons (**Install Selected**, **Update Installed**, **Reinstall All**) into the top bar and removed the bottom action bar, and kept **Nano Store** closed after installations and updates (closing after `homebrew_zip` installs as well, and stopping the old daemon cleanly after a `nano-store` self-update so the next launch loads the new version).
+
+## v7
+
 * **Maximized fullscreen Store UI & installed-first ordering:** Embedded `owendswang/ps5-web-browser-fullscreen` (`v0.1b`, raw-DEFLATE compressed and SHA-256 verified at build time) inside `nano-store_v*.elf` and executed it best-effort on startup before opening the PS5 browser so **Nano Store** launches maximized (`1920×1080`), expanded `.shell` in `frontend/store/index.html` to full viewport width, and stably sorted installed apps before non-installed apps in the catalog grid.
 
 ## v6

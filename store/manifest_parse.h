@@ -26,11 +26,6 @@ int manager_parse_ids_request(const char *json,
                               char out_ids[][48],
                               size_t max_ids);
 
-/* Parse {"title_id": "WKFT00001"} request body. Returns 0 on success, -1 on error. */
-int manager_parse_title_id_request(const char *json,
-                                   size_t json_len,
-                                   char out_tid[16]);
-
 /* Parse optional {"force": true} request body. Returns 1 if force=true, 0 otherwise. */
 int manager_parse_force_request(const char *json, size_t json_len);
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* PS5 native ELF execution and homescreen app uninstallation for Nano Store. */
+/* PS5 native ELF execution and HomeUI reload helpers for Nano Store. */
 
-#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
@@ -15,7 +14,6 @@
 
 #include <ps5/kernel.h>
 
-#include "app_suppress.h"
 #include "assets_browser_fullscreen.h"
 #include "elfldr.h"
 #include "home_placement.h"
@@ -24,10 +22,6 @@
 #include "manager.h"
 #include "ps5_exec.h"
 #include "shellui_hide.h"
-
-extern int sceAppInstUtilInitialize(void);
-extern int sceAppInstUtilTerminate(void);
-extern int sceAppInstUtilAppUnInstall(const char *title_id);
 
 static void set_err(char *buf, size_t cap, const char *msg) {
     if (buf && cap > 0) snprintf(buf, cap, "%s", msg);
@@ -186,157 +180,6 @@ int manager_run_installer_elf(const char *elf_path,
     }
 
     return exit_ok ? 0 : -1;
-}
-
-static int remove_tree_no_symlinks(const char *path, int depth) {
-    if (depth > 8) return -1;
-    struct stat st;
-    if (lstat(path, &st) != 0) {
-        return errno == ENOENT ? 0 : -1;
-    }
-    if (S_ISLNK(st.st_mode)) {
-        return unlink(path);
-    }
-    if (!S_ISDIR(st.st_mode)) {
-        return unlink(path);
-    }
-
-    DIR *dir = opendir(path);
-    if (!dir) return -1;
-    struct dirent *ent;
-    int err = 0;
-    while ((ent = readdir(dir)) != NULL) {
-        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-        char child[384];
-        int n = snprintf(child, sizeof(child), "%s/%s", path, ent->d_name);
-        if (n <= 0 || (size_t)n >= sizeof(child)) {
-            err = -1;
-            continue;
-        }
-        if (remove_tree_no_symlinks(child, depth + 1) != 0) err = -1;
-    }
-    closedir(dir);
-    if (rmdir(path) != 0 && errno != ENOENT) err = -1;
-    return err;
-}
-
-static void read_meta_suppress_ids(const char *apps_root,
-                                   const char *title_id,
-                                   char *out,
-                                   size_t out_cap) {
-    if (!out || out_cap == 0) return;
-    out[0] = '\0';
-
-    char meta_path[320];
-    snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt",
-             apps_root, title_id);
-    FILE *f = fopen(meta_path, "rb");
-    if (f) {
-        char buf[1024];
-        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-        fclose(f);
-        buf[n] = '\0';
-        char *line = buf;
-        while (line && *line) {
-            char *next = strchr(line, '\n');
-            if (next) *next++ = '\0';
-            size_t len = strlen(line);
-            while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == '\n' ||
-                               line[len - 1] == ' ' || line[len - 1] == '\t')) {
-                line[--len] = '\0';
-            }
-            if (strncmp(line, "suppress_app_ids=", 17) == 0 && line[17] != '\0') {
-                snprintf(out, out_cap, "%s", line + 17);
-                return;
-            }
-            line = next;
-        }
-    }
-
-    /* Built-in fallback for profiles that suppress upstream duplicate shortcuts. */
-    if (strcmp(title_id, "WKFM00001") == 0) {
-        snprintf(out, out_cap, "FMGR88888");
-    } else if (strcmp(title_id, "WKWS00001") == 0) {
-        snprintf(out, out_cap, "FAKE00000");
-    }
-}
-
-int manager_uninstall_title(const char *apps_root,
-                            const char *title_id,
-                            char *err_buf,
-                            size_t err_cap) {
-    if (!apps_root || !title_id || strlen(title_id) != 9) {
-        set_err(err_buf, err_cap, "Invalid Title ID");
-        return -1;
-    }
-
-    char suppress_ids[64] = "";
-    read_meta_suppress_ids(apps_root, title_id, suppress_ids, sizeof(suppress_ids));
-
-    int init_rc = sceAppInstUtilInitialize();
-    if (init_rc != 0) {
-        if (err_buf && err_cap) {
-            snprintf(err_buf, err_cap, "sceAppInstUtilInitialize failed (0x%08X)", init_rc);
-        }
-        return -1;
-    }
-
-    int rc = sceAppInstUtilAppUnInstall(title_id);
-    sceAppInstUtilTerminate();
-
-    char dir_path[320];
-    snprintf(dir_path, sizeof(dir_path), "%s/%s", apps_root, title_id);
-    int rm_rc = remove_tree_no_symlinks(dir_path, 0);
-
-    if (suppress_ids[0] != '\0') {
-        (void)wkal_suppress_release(apps_root, suppress_ids);
-    }
-
-    if (rc != 0 && rm_rc != 0) {
-        if (err_buf && err_cap) {
-            snprintf(err_buf, err_cap, "Uninstall failed (0x%08X)", rc);
-        }
-        return -1;
-    }
-
-    installer_log("[WKMG] Uninstalled %s (sceAppInstUtil=0x%08X)\n", title_id, rc);
-    return 0;
-}
-
-int manager_uninstall_homebrew(const char *apps_root,
-                               const char *homebrew_root,
-                               const char *title_id,
-                               char *err_buf,
-                               size_t err_cap) {
-    if (!homebrew_root || !title_id || strlen(title_id) != 9) {
-        set_err(err_buf, err_cap, "Invalid homebrew Title ID");
-        return -1;
-    }
-
-    int appinst_rc = -1;
-    if (sceAppInstUtilInitialize() == 0) {
-        appinst_rc = sceAppInstUtilAppUnInstall(title_id);
-        sceAppInstUtilTerminate();
-    }
-
-    char hb_dir[320];
-    snprintf(hb_dir, sizeof(hb_dir), "%s/%s", homebrew_root, title_id);
-    int hb_rm_rc = remove_tree_no_symlinks(hb_dir, 0);
-
-    if (apps_root && apps_root[0] != '\0') {
-        char app_dir[320];
-        snprintf(app_dir, sizeof(app_dir), "%s/%s", apps_root, title_id);
-        (void)remove_tree_no_symlinks(app_dir, 0);
-    }
-
-    if (hb_rm_rc != 0) {
-        set_err(err_buf, err_cap, "Failed to remove homebrew folder");
-        return -1;
-    }
-
-    installer_log("[WKMG] Uninstalled homebrew %s from %s (sceAppInstUtil=0x%08X)\n",
-                  title_id, hb_dir, appinst_rc);
-    return 0;
 }
 
 static pthread_mutex_t g_reload_lock = PTHREAD_MUTEX_INITIALIZER;

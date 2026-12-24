@@ -247,14 +247,6 @@ static void test_request_parsers(void) {
     const char *req_bad = "{\"ids\":[\"../bad\"]}";
     assert(manager_parse_ids_request(req_bad, strlen(req_bad), ids, 8) < 0);
 
-    char tid[16] = "";
-    const char *t1 = "{\"title_id\":\"WKFT00001\"}";
-    assert(manager_parse_title_id_request(t1, strlen(t1), tid) == 0);
-    assert(strcmp(tid, "WKFT00001") == 0);
-
-    const char *t_bad = "{\"title_id\":\"wkft00001\"}";
-    assert(manager_parse_title_id_request(t_bad, strlen(t_bad), tid) != 0);
-
     assert(manager_parse_force_request("{\"force\":true}", 14) == 1);
     assert(manager_parse_force_request("{\"force\":false}", 15) == 0);
     assert(manager_parse_force_request("{}", 2) == 0);
@@ -415,16 +407,6 @@ static void test_installed_scan_and_planning(const char *tmpdir, const ManagerMa
 
     char unknown_sel[1][48] = { "nonexistent" };
     assert(manager_validate_install_selection(m, unknown_sel, 1, err, sizeof(err)) != 0);
-
-    /* Known Title ID allow-list for uninstall */
-    assert(manager_is_known_title_id(m, "WKKS00001") == 1);
-    assert(manager_is_known_title_id(NULL, "WKSV00001") == 1);
-    assert(manager_is_known_title_id(NULL, "WKMG00001") == 1);
-    assert(manager_is_known_title_id(m, "WKAL00001") == 0);
-    assert(manager_is_known_title_id(m, "WKRL00001") == 0);
-    assert(manager_is_known_title_id(m, "PPSA01234") == 0);
-    assert(manager_is_known_title_id(m, "NPXS40002") == 0);
-    assert(manager_is_known_title_id(m, "../WKKS00") == 0);
 }
 
 static void test_dns_fallback(void) {
@@ -634,10 +616,6 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     assert(strcmp(ps->elf, "PPSA99000.zip") == 0);
     assert(strcmp(ps->install_dir, "/data/homebrew/PPSA99000") == 0);
     assert(strcmp(ps->zip_root, "PPSA99000") == 0);
-    assert(manager_is_known_title_id(&m, "PPSA99000") == 1);
-    assert(manager_is_known_homebrew_title_id(&m, "PPSA99000") == 1);
-    assert(manager_is_known_homebrew_title_id(NULL, "PPSA99000") == 1);
-    assert(manager_is_known_homebrew_title_id(&m, "WKFT00001") == 0);
 
     /* Security rejections for package manifest entries */
     ManagerManifest bad;
