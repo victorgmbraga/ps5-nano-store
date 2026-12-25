@@ -19,9 +19,9 @@
     "name": "PrefBar",
     "process_name": "PrefBar.elf",
     "repo": "X1NONs/PrefBar",
-    "tag": "v0.4.0",
-    "asset": "Prefbar_V0.4.0.elf",
-    "sha256": "908113b94f2411b258e691b66094ab8e5678021f998f459a5f24498285a4efd4",
+    "tag": "v0.4.1",
+    "asset": "Prefbar_V0.4.1.elf",
+    "sha256": "a6e53f7d6143bb22941ef72d3e808058bf42e5e9f10b48f4f6d78526f9fa4fcf",
     "deduplicate": true
   }
 }

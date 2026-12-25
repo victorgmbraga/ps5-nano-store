@@ -53,7 +53,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/pswloader-icon.svg" width="40" alt="PSWloader" /></td>
-    <td><b>PSWloader</b><br><sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.1</code></sub></td>
+    <td><b>PSWloader</b><br><sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.12</code></sub></td>
     <td>Windows UEFI bootloader</td>
     <td><code>pswloader</code></td>
     <td><code>WKPW00001</code> / <code>18183</code></td>
@@ -116,14 +116,14 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/garlic-savemgr-icon.svg" width="40" alt="Garlic Save Manager" /></td>
-    <td><b>Garlic Save Manager</b> 🌐<br><sub>by <a href="https://github.com/earthonion/garlic-savemgr">earthonion</a> &middot; <code>v2.0.8</code></sub></td>
+    <td><b>Garlic Save Manager</b> 🌐<br><sub>by <a href="https://github.com/earthonion/garlic-savemgr">earthonion</a> &middot; <code>v2.0.8-sdk-src</code></sub></td>
     <td>Save decrypt/encrypt <code>:8082</code></td>
     <td><code>garlic-savemgr</code></td>
     <td><code>WKGS00001</code> / <code>18193</code></td>
   </tr>
   <tr>
     <td><img src="./assets/prefbar-icon.svg" width="40" alt="PrefBar" /></td>
-    <td><b>PrefBar</b> 🌐<br><sub>by <a href="https://github.com/X1NONs/PrefBar">X1NONs</a> &middot; <code>v0.4.0</code></sub></td>
+    <td><b>PrefBar</b> 🌐<br><sub>by <a href="https://github.com/X1NONs/PrefBar">X1NONs</a> &middot; <code>v0.4.1</code></sub></td>
     <td>FPS &amp; hardware HUD overlay <code>:8998</code></td>
     <td><code>prefbar</code></td>
     <td><code>WKPB00001</code> / <code>18194</code></td>
@@ -165,7 +165,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/ps5upload-icon.svg" width="40" alt="PS5Upload" /></td>
-    <td><b>PS5Upload</b> 🌐<br><sub>by <a href="https://github.com/phantomptr/ps5upload">PhantomPtr</a> &middot; <code>v14.0.1</code></sub></td>
+    <td><b>PS5Upload</b> 🌐<br><sub>by <a href="https://github.com/phantomptr/ps5upload">PhantomPtr</a> &middot; <code>v14.0.2</code></sub></td>
     <td>Transfer &amp; console suite <code>:9120</code> / Web UI <code>:9180</code></td>
     <td><code>ps5upload</code></td>
     <td><code>WKUP00001</code> / <code>18201</code></td>
