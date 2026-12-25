@@ -47,9 +47,16 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static ManagerManifest g_manifest;
 static int g_manifest_loaded = 0;
 static int g_manifest_loading = 0;
+static int g_active_workers = 0;
 static char g_manifest_error[192] = "";
 static char *g_icons_json = NULL;
 static ManagerJobState g_job;
+
+static void worker_done(void) {
+    pthread_mutex_lock(&g_lock);
+    if (g_active_workers > 0) g_active_workers--;
+    pthread_mutex_unlock(&g_lock);
+}
 
 typedef struct {
     char *body;
@@ -181,6 +188,7 @@ static void *refresh_worker(void *arg) {
         snprintf(g_manifest_error, sizeof(g_manifest_error),
                  "Out of memory while loading manifests");
         pthread_mutex_unlock(&g_lock);
+        worker_done();
         return NULL;
     }
 
@@ -209,7 +217,16 @@ static void *refresh_worker(void *arg) {
     char icons_err[128] = "";
     if (manager_https_get_memory(MANAGER_CATALOG_ICONS_URL, MANAGER_MAX_ICONS_SIZE,
                                  &icons_raw, &icons_len, icons_err, sizeof(icons_err)) == 0) {
-        /* Trim trailing whitespace and perform basic JSON object sanity check. */
+        /* Trim leading and trailing whitespace before JSON object sanity check. */
+        size_t lead = 0;
+        while (lead < icons_len && (icons_raw[lead] == ' ' || icons_raw[lead] == '\t' ||
+                                    icons_raw[lead] == '\r' || icons_raw[lead] == '\n')) {
+            lead++;
+        }
+        if (lead > 0) {
+            icons_len -= lead;
+            memmove(icons_raw, icons_raw + lead, icons_len + 1);
+        }
         while (icons_len > 0 && (icons_raw[icons_len - 1] == ' ' || icons_raw[icons_len - 1] == '\t' ||
                                  icons_raw[icons_len - 1] == '\r' || icons_raw[icons_len - 1] == '\n')) {
             icons_raw[--icons_len] = '\0';
@@ -239,6 +256,7 @@ static void *refresh_worker(void *arg) {
                  "Failed to fetch catalogs: %s",
                  loader_err[0] ? loader_err : jb_err);
         pthread_mutex_unlock(&g_lock);
+        worker_done();
         return NULL;
     }
 
@@ -253,6 +271,7 @@ static void *refresh_worker(void *arg) {
         snprintf(g_manifest_error, sizeof(g_manifest_error),
                  "Merged catalog contains no profiles");
         pthread_mutex_unlock(&g_lock);
+        worker_done();
         return NULL;
     }
 
@@ -278,6 +297,7 @@ static void *refresh_worker(void *arg) {
     free(jb_m);
     free(loader_m);
     free(merged);
+    worker_done();
     return NULL;
 }
 
@@ -287,10 +307,26 @@ void manager_http_init(void) {
     memset(&g_job, 0, sizeof(g_job));
     g_manifest_loaded = 0;
     g_manifest_loading = 0;
+    g_active_workers = 0;
     g_manifest_error[0] = '\0';
     free(g_icons_json);
     g_icons_json = NULL;
     pthread_mutex_unlock(&g_lock);
+}
+
+int manager_http_wait_idle(unsigned int timeout_ms) {
+    unsigned int elapsed = 0;
+    for (;;) {
+        pthread_mutex_lock(&g_lock);
+        int active = g_active_workers;
+        pthread_mutex_unlock(&g_lock);
+        if (active == 0) return 0;
+        if (elapsed >= timeout_ms) return -1;
+        unsigned int step = timeout_ms - elapsed;
+        if (step > 50u) step = 50u;
+        usleep((useconds_t)step * 1000u);
+        elapsed += step;
+    }
 }
 
 void manager_http_start_refresh(void) {
@@ -300,12 +336,14 @@ void manager_http_start_refresh(void) {
         return;
     }
     g_manifest_loading = 1;
+    g_active_workers++;
     g_manifest_error[0] = '\0';
     pthread_mutex_unlock(&g_lock);
 
     if (spawn_detached_thread(refresh_worker, NULL) != 0) {
         pthread_mutex_lock(&g_lock);
         g_manifest_loading = 0;
+        if (g_active_workers > 0) g_active_workers--;
         snprintf(g_manifest_error, sizeof(g_manifest_error), "Unable to start refresh thread");
         pthread_mutex_unlock(&g_lock);
     }
@@ -523,6 +561,7 @@ static void *batch_worker(void *arg) {
     }
 
     free(args);
+    worker_done();
     return NULL;
 }
 
@@ -563,6 +602,7 @@ static int start_batch_job(const char *action,
 
     memset(&g_job, 0, sizeof(g_job));
     g_job.running = 1;
+    g_active_workers++;
     snprintf(g_job.action, sizeof(g_job.action), "%s", action);
     snprintf(g_job.stage, sizeof(g_job.stage), "starting");
     g_job.total = count;
@@ -572,6 +612,7 @@ static int start_batch_job(const char *action,
         free(args);
         pthread_mutex_lock(&g_lock);
         g_job.running = 0;
+        if (g_active_workers > 0) g_active_workers--;
         snprintf(g_job.stage, sizeof(g_job.stage), "error");
         pthread_mutex_unlock(&g_lock);
         snprintf(err_buf, err_cap, "Failed to start worker thread");
@@ -691,49 +732,27 @@ static char *build_status_json(void) {
     sb_appendf(&sb, "],\"installed_count\":%zu,\"updates_count\":%zu",
                installed_total, updates_total);
 
-    /* Local-only fallback list of installed built-in Title IDs (displayed in
-     * offline mode before the online manifest loads). */
-    static const char *const k_local_tids[] = {
-        "WKKS00001", "WKPW00001", "WKLN00001", "WKEL00001",
-        "WKFT00001", "WKWS00001", "WKSM00001", "WKFM00001",
-        "WKSV00001", "WKMG00001"
-    };
-    static const char *const k_local_homebrew_tids[] = {
-        "PPSA99000"
-    };
+    /* Dynamic local scan of installed managed shortcuts & homebrew packages
+     * (displayed in offline mode before the online manifest loads). */
     sb_appendf(&sb, ",\"local_installed\":[");
-    size_t local_out = 0;
-    for (size_t i = 0; i < sizeof(k_local_tids) / sizeof(k_local_tids[0]); i++) {
-        InstalledApp inst;
-        if (manager_scan_installed(MANAGER_APPS_ROOT, k_local_tids[i], &inst) == 0 &&
-            inst.installed) {
-            if (local_out++ > 0) sb_appendf(&sb, ",");
+    InstalledApp *local_items = (InstalledApp *)calloc(MANAGER_MAX_PROFILES, sizeof(*local_items));
+    if (local_items) {
+        size_t local_count = manager_scan_local_installed(
+            MANAGER_APPS_ROOT, MANAGER_HOMEBREW_ROOT, local_items, MANAGER_MAX_PROFILES);
+        for (size_t i = 0; i < local_count; i++) {
+            const InstalledApp *inst = &local_items[i];
+            if (i > 0) sb_appendf(&sb, ",");
             sb_appendf(&sb, "{\"title_id\":");
-            sb_append_jstr(&sb, inst.title_id);
+            sb_append_jstr(&sb, inst->title_id);
             sb_appendf(&sb, ",\"profile_id\":");
-            sb_append_jstr(&sb, inst.profile_id);
+            sb_append_jstr(&sb, inst->profile_id);
             sb_appendf(&sb, ",\"app_name\":");
-            sb_append_jstr(&sb, inst.app_name);
+            sb_append_jstr(&sb, inst->app_name);
             sb_appendf(&sb, ",\"version\":");
-            sb_append_jstr(&sb, inst.version);
-            sb_appendf(&sb, ",\"legacy\":%s}", inst.legacy ? "true" : "false");
+            sb_append_jstr(&sb, inst->version);
+            sb_appendf(&sb, ",\"legacy\":%s}", inst->legacy ? "true" : "false");
         }
-    }
-    for (size_t i = 0; i < sizeof(k_local_homebrew_tids) / sizeof(k_local_homebrew_tids[0]); i++) {
-        InstalledApp inst;
-        if (manager_scan_installed(MANAGER_HOMEBREW_ROOT, k_local_homebrew_tids[i], &inst) == 0 &&
-            inst.installed) {
-            if (local_out++ > 0) sb_appendf(&sb, ",");
-            sb_appendf(&sb, "{\"title_id\":");
-            sb_append_jstr(&sb, inst.title_id);
-            sb_appendf(&sb, ",\"profile_id\":");
-            sb_append_jstr(&sb, inst.profile_id[0] ? inst.profile_id : "prosperostore");
-            sb_appendf(&sb, ",\"app_name\":");
-            sb_append_jstr(&sb, inst.app_name);
-            sb_appendf(&sb, ",\"version\":");
-            sb_append_jstr(&sb, inst.version);
-            sb_appendf(&sb, ",\"legacy\":%s}", inst.legacy ? "true" : "false");
-        }
+        free(local_items);
     }
     sb_appendf(&sb, "]");
 
@@ -829,7 +848,7 @@ enum MHD_Result manager_http_on_request(void *cls,
     if (upload_data_size && *upload_data_size > 0) {
         size_t chunk = *upload_data_size;
         *upload_data_size = 0;
-        if (st->len + chunk > MAX_POST_BODY) {
+        if (st->overflow || chunk > MAX_POST_BODY - st->len) {
             st->overflow = 1;
             return MHD_YES;
         }

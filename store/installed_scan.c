@@ -2,6 +2,7 @@
 /* Detect installed PS5 Nano Store / Nano JB shortcuts and plan safe batch updates. */
 
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,108 @@ int manager_scan_profile_installed(const char *apps_root,
         out->kind = p->kind;
     }
     return rc;
+}
+
+static int is_valid_local_title_id(const char *tid) {
+    if (!tid) return 0;
+    for (int i = 0; i < 9; i++) {
+        unsigned char c = (unsigned char)tid[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return 0;
+    }
+    if (tid[9] != '\0') return 0;
+    if (strcmp(tid, "WKAL00001") == 0 || strcmp(tid, "WKRL00001") == 0) return 0;
+    return 1;
+}
+
+static int is_known_legacy_shortcut_tid(const char *tid) {
+    static const char *const k_known[] = {
+        "WKKS00001", "WKMG00001", "WKPW00001", "WKLN00001",
+        "WKEL00001", "WKFT00001", "WKWS00001", "WKSM00001",
+        "WKFM00001", "WKSV00001", "WKPK00001", "WKGS00001",
+        "WKPB00001", "WKCR00001", "WKAD00001", "WKPM00001",
+        "WKDA00001", "WKDT00001", "WKUP00001"
+    };
+    for (size_t i = 0; i < sizeof(k_known) / sizeof(k_known[0]); i++) {
+        if (strcmp(tid, k_known[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+static int local_app_rank(const InstalledApp *a) {
+    if (strcmp(a->title_id, "WKKS00001") == 0) return 0;
+    if (strcmp(a->title_id, "WKMG00001") == 0) return 1;
+    return (a->kind == MANAGER_KIND_HOMEBREW_ZIP) ? 3 : 2;
+}
+
+static int cmp_installed_app(const void *va, const void *vb) {
+    const InstalledApp *a = (const InstalledApp *)va;
+    const InstalledApp *b = (const InstalledApp *)vb;
+    int ra = local_app_rank(a);
+    int rb = local_app_rank(b);
+    if (ra != rb) return ra - rb;
+    return strcmp(a->title_id, b->title_id);
+}
+
+static int has_local_tid(const InstalledApp *list, size_t count, const char *tid) {
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(list[i].title_id, tid) == 0) return 1;
+    }
+    return 0;
+}
+
+static void scan_local_root(const char *root,
+                            ManagerProfileKind kind,
+                            InstalledApp *out,
+                            size_t *count,
+                            size_t max_items) {
+    if (!root || !root[0] || !out || !count || *count >= max_items) return;
+    DIR *dir = opendir(root);
+    if (!dir) return;
+
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL && *count < max_items) {
+        const char *tid = ent->d_name;
+        if (!is_valid_local_title_id(tid)) continue;
+        if (has_local_tid(out, *count, tid)) continue;
+
+        char meta_path[320];
+        struct stat st;
+        int n = snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt", root, tid);
+        int has_meta = (n > 0 && (size_t)n < sizeof(meta_path) && stat(meta_path, &st) == 0);
+        if (!has_meta) {
+            if (kind == MANAGER_KIND_SHORTCUT && !is_known_legacy_shortcut_tid(tid)) {
+                continue;
+            }
+            if (kind == MANAGER_KIND_HOMEBREW_ZIP && strcmp(tid, "PPSA99000") != 0) {
+                continue;
+            }
+        }
+
+        InstalledApp inst;
+        if (manager_scan_installed(root, tid, &inst) == 0 && inst.installed) {
+            inst.kind = kind;
+            if (kind == MANAGER_KIND_HOMEBREW_ZIP && inst.profile_id[0] == '\0' &&
+                strcmp(tid, "PPSA99000") == 0) {
+                snprintf(inst.profile_id, sizeof(inst.profile_id), "prosperostore");
+            }
+            out[(*count)++] = inst;
+        }
+    }
+    closedir(dir);
+}
+
+size_t manager_scan_local_installed(const char *apps_root,
+                                    const char *homebrew_root,
+                                    InstalledApp *out,
+                                    size_t max_items) {
+    if (!out || max_items == 0) return 0;
+    size_t count = 0;
+    scan_local_root(apps_root, MANAGER_KIND_SHORTCUT, out, &count, max_items);
+    scan_local_root(homebrew_root, MANAGER_KIND_HOMEBREW_ZIP, out, &count, max_items);
+    if (count > 1) {
+        qsort(out, count, sizeof(out[0]), cmp_installed_app);
+    }
+    return count;
 }
 
 int manager_write_meta(const char *apps_root,

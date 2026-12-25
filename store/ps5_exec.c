@@ -80,6 +80,80 @@ int manager_ps5_init_privileges(void) {
     return 0;
 }
 
+static int spawn_and_wait_elf(const uint8_t *elf_buf,
+                              size_t elf_size,
+                              const char *thread_name,
+                              unsigned int timeout_sec,
+                              const char *label,
+                              char *err_buf,
+                              size_t err_cap) {
+    if (elfldr_sanity_check(elf_buf, elf_size) != 0) {
+        set_err(err_buf, err_cap, "Downloaded file is not a valid PS5 ELF");
+        return -1;
+    }
+
+    char *const argv[] = {(char *)thread_name, 0};
+    signal(SIGCHLD, SIG_DFL);
+    pid_t child = elfldr_spawn(-1, argv, elf_buf, elf_size);
+    if (child <= 0) {
+        set_err(err_buf, err_cap, "elfldr_spawn failed");
+        return -1;
+    }
+
+    installer_log("[WKMG] Spawned %s (%s, pid=%d), waiting for completion...\n",
+                  thread_name, label, (int)child);
+
+    unsigned int max_ticks = (timeout_sec > 0 ? timeout_sec : 180u) * 5u; /* 200ms ticks */
+    int exited = 0;
+    int exit_ok = 0;
+
+    for (unsigned int tick = 0; tick < max_ticks; tick++) {
+        int status = 0;
+        pid_t w = waitpid(child, &status, WNOHANG);
+        if (w == child) {
+            exited = 1;
+            exit_ok = (WIFEXITED(status) && WEXITSTATUS(status) == 0);
+            if (!exit_ok && err_buf && err_cap) {
+                if (WIFEXITED(status)) {
+                    snprintf(err_buf, err_cap, "%s exited with code %d",
+                             label, WEXITSTATUS(status));
+                } else if (WIFSIGNALED(status)) {
+                    snprintf(err_buf, err_cap, "%s terminated by signal %d",
+                             label, WTERMSIG(status));
+                } else {
+                    snprintf(err_buf, err_cap, "%s exited abnormally", label);
+                }
+            }
+            break;
+        }
+        if (w < 0 && errno == ECHILD) {
+            /* Already reaped; poll process liveness by pid and thread name. */
+            if ((kill(child, 0) != 0 && errno == ESRCH) &&
+                elfldr_find_pid(thread_name) <= 0) {
+                exited = 1;
+                exit_ok = 1;
+                break;
+            }
+        }
+        usleep(200000);
+    }
+
+    if (!exited) {
+        (void)kill(child, SIGKILL);
+        for (int reap = 0; reap < 10; reap++) {
+            pid_t w = waitpid(child, NULL, WNOHANG);
+            if (w == child || (w < 0 && errno == ECHILD)) break;
+            usleep(100000);
+        }
+        if (err_buf && err_cap) {
+            snprintf(err_buf, err_cap, "%s timed out", label);
+        }
+        return -1;
+    }
+
+    return exit_ok ? 0 : -1;
+}
+
 int manager_run_installer_elf(const char *elf_path,
                               const char *thread_name,
                               unsigned int timeout_sec,
@@ -118,68 +192,10 @@ int manager_run_installer_elf(const char *elf_path,
         return -1;
     }
 
-    if (elfldr_sanity_check(elf_buf, elf_size) != 0) {
-        free(elf_buf);
-        set_err(err_buf, err_cap, "Downloaded file is not a valid PS5 ELF");
-        return -1;
-    }
-
-    char *const argv[] = {(char *)thread_name, 0};
-    signal(SIGCHLD, SIG_DFL);
-    pid_t child = elfldr_spawn(-1, argv, elf_buf, elf_size);
+    int rc = spawn_and_wait_elf(elf_buf, elf_size, thread_name, timeout_sec,
+                                "Installer", err_buf, err_cap);
     free(elf_buf);
-
-    if (child <= 0) {
-        set_err(err_buf, err_cap, "elfldr_spawn failed for installer ELF");
-        return -1;
-    }
-
-    installer_log("[WKMG] Spawned %s (pid=%d), waiting for completion...\n",
-                  thread_name, (int)child);
-
-    unsigned int max_ticks = (timeout_sec > 0 ? timeout_sec : 180u) * 5u; /* 200ms ticks */
-    int exited = 0;
-    int exit_ok = 0;
-
-    for (unsigned int tick = 0; tick < max_ticks; tick++) {
-        int status = 0;
-        pid_t w = waitpid(child, &status, WNOHANG);
-        if (w == child) {
-            exited = 1;
-            exit_ok = (WIFEXITED(status) && WEXITSTATUS(status) == 0);
-            if (!exit_ok && err_buf && err_cap) {
-                if (WIFEXITED(status)) {
-                    snprintf(err_buf, err_cap, "Installer exited with code %d",
-                             WEXITSTATUS(status));
-                } else if (WIFSIGNALED(status)) {
-                    snprintf(err_buf, err_cap, "Installer terminated by signal %d",
-                             WTERMSIG(status));
-                } else {
-                    snprintf(err_buf, err_cap, "Installer exited abnormally");
-                }
-            }
-            break;
-        }
-        if (w < 0 && errno == ECHILD) {
-            /* Already reaped; poll process liveness by pid and thread name. */
-            if ((kill(child, 0) != 0 && errno == ESRCH) &&
-                elfldr_find_pid(thread_name) <= 0) {
-                exited = 1;
-                exit_ok = 1;
-                break;
-            }
-        }
-        usleep(200000);
-    }
-
-    if (!exited) {
-        (void)kill(child, SIGKILL);
-        (void)waitpid(child, NULL, WNOHANG);
-        set_err(err_buf, err_cap, "Installer timed out");
-        return -1;
-    }
-
-    return exit_ok ? 0 : -1;
+    return rc;
 }
 
 static pthread_mutex_t g_reload_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -219,52 +235,18 @@ int manager_enable_browser_fullscreen(void) {
         return -1;
     }
 
-    if (elfldr_sanity_check(elf_buf, assets_browser_fullscreen_raw_size) != 0) {
-        free(elf_buf);
-        installer_log("[WKMG] Browser fullscreen ELF sanity check failed\n");
-        return -1;
-    }
-
-    const char *tname = "wkfs.elf";
-    char *const argv[] = {(char *)tname, 0};
-    signal(SIGCHLD, SIG_DFL);
-    pid_t child = elfldr_spawn(-1, argv, elf_buf, assets_browser_fullscreen_raw_size);
+    char fs_err[128] = "";
+    int rc = spawn_and_wait_elf(elf_buf, assets_browser_fullscreen_raw_size,
+                                "wkfs.elf", 20u, "Browser fullscreen helper",
+                                fs_err, sizeof(fs_err));
     free(elf_buf);
 
-    if (child <= 0) {
-        installer_log("[WKMG] Browser fullscreen spawn failed\n");
+    if (rc != 0) {
+        installer_log("[WKMG] Browser fullscreen skipped (%s); continuing in normal window.\n",
+                      fs_err[0] ? fs_err : "failed");
         return -1;
     }
 
-    const unsigned int max_ticks = 20u * 5u; /* 20s max wait (200ms ticks) */
-    int exited = 0;
-    int exit_ok = 0;
-    for (unsigned int tick = 0; tick < max_ticks; tick++) {
-        int status = 0;
-        pid_t w = waitpid(child, &status, WNOHANG);
-        if (w == child) {
-            exited = 1;
-            exit_ok = (WIFEXITED(status) && WEXITSTATUS(status) == 0);
-            break;
-        }
-        if (w < 0 && errno == ECHILD) {
-            if ((kill(child, 0) != 0 && errno == ESRCH) &&
-                elfldr_find_pid(tname) <= 0) {
-                exited = 1;
-                exit_ok = 1;
-                break;
-            }
-        }
-        usleep(200000);
-    }
-
-    if (!exited) {
-        (void)kill(child, SIGKILL);
-        (void)waitpid(child, NULL, WNOHANG);
-        installer_log("[WKMG] Browser fullscreen helper timed out; continuing in normal window.\n");
-        return -1;
-    }
-
-    installer_log("[WKMG] Browser fullscreen helper exited (ok=%d).\n", exit_ok);
-    return exit_ok ? 0 : -1;
+    installer_log("[WKMG] Browser fullscreen helper applied.\n");
+    return 0;
 }

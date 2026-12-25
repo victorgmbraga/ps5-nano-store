@@ -17,6 +17,7 @@ and local maintenance:
 """
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ import re
 import struct
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -63,28 +65,46 @@ def validate_ps5_elf(data, label="payload"):
         raise ValueError(f"{label}: expected x86_64 ELF (e_machine=62, got {e_machine})")
 
 
-def _download_asset(url, token="", max_bytes=MAX_DOWNLOAD_BYTES):
+def _download_asset(url, token="", max_bytes=MAX_DOWNLOAD_BYTES, attempts=4):
     if not url.startswith("https://github.com/"):
         raise ValueError(f"Refusing non-GitHub HTTPS asset URL: {url}")
     headers = {
         "Accept": "application/octet-stream",
+        "Accept-Encoding": "gzip",
         "User-Agent": "ps5-nano-store-update-bot",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    chunks = []
-    total = 0
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        while True:
-            chunk = resp.read(1 << 16)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError(f"Asset exceeds {max_bytes} bytes limit")
-            chunks.append(chunk)
-    return b"".join(chunks)
+
+    last_err = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, headers=headers)
+        chunks = []
+        total = 0
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                is_gzip = resp.headers.get("Content-Encoding", "").lower() == "gzip"
+                while True:
+                    chunk = resp.read(1 << 16)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(f"Asset exceeds {max_bytes} bytes limit")
+                    chunks.append(chunk)
+            raw = b"".join(chunks)
+            if is_gzip:
+                raw = gzip.decompress(raw)
+                if len(raw) > max_bytes:
+                    raise ValueError(f"Decompressed asset exceeds {max_bytes} bytes limit")
+            return raw
+        except ValueError:
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_err = exc
+            if attempt + 1 < attempts:
+                time.sleep(1 + attempt)
+    raise last_err
 
 
 def inspect_downloaded_homebrew_zip(raw_bytes, asset_name, title_id, zip_root="", expected_digest=""):
@@ -269,7 +289,7 @@ def format_pr_summary(applied, skipped_errors, up_to_date_count):
         "## Automated Upstream App Updates",
         "",
         "Detected newer upstream GitHub releases for pinned Nano Store catalog profiles. "
-        "Each binary was downloaded, verified as a valid 64-bit x86_64 ELF, and pinned by SHA-256.",
+        "Each release asset was downloaded, verified (64-bit x86_64 ELF or PS5 homebrew ZIP), and pinned by SHA-256.",
         "",
     ]
 

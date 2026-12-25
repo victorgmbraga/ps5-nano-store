@@ -268,6 +268,17 @@ static int valid_zip_root(const char *s) {
     return 1;
 }
 
+static int valid_download_url_chars(const char *url) {
+    if (!url || url[0] == '\0') return 0;
+    if (strstr(url, "..") != NULL) return 0;
+    for (const unsigned char *p = (const unsigned char *)url; *p; p++) {
+        if (*p <= 0x20u || *p >= 0x7Fu || *p == '?' || *p == '#' || *p == '\\') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void set_err(char *buf, size_t cap, const char *msg) {
     if (buf && cap > 0) snprintf(buf, cap, "%s", msg);
 }
@@ -375,7 +386,8 @@ static int parse_profile_obj(JsonCursor *c,
         set_err(err_buf, err_cap, "Invalid or reserved title_id in manifest");
         return -1;
     }
-    if (p->port < 1024 || p->port > 65535 || p->port == 18180 || p->port == 18181) {
+    if (p->port < 1024 || p->port > 65535 ||
+        p->port == 18180 || p->port == 18181 || p->port == MANAGER_PORT) {
         set_err(err_buf, err_cap, "Invalid or reserved port in manifest");
         return -1;
     }
@@ -389,6 +401,10 @@ static int parse_profile_obj(JsonCursor *c,
     }
     if (p->size == 0 || p->size > MANAGER_MAX_ELF_SIZE) {
         set_err(err_buf, err_cap, "Invalid ELF size in manifest");
+        return -1;
+    }
+    if (!valid_download_url_chars(p->url)) {
+        set_err(err_buf, err_cap, "Profile download URL contains disallowed characters");
         return -1;
     }
     if (allowed_url_prefix && allowed_url_prefix[0] != '\0') {
@@ -535,10 +551,12 @@ static int parse_package_obj(JsonCursor *c,
     size_t plen = strlen(expected_prefix);
     size_t ulen = strlen(p->url);
     size_t alen = strlen(p->elf);
-    if (strncmp(p->url, expected_prefix, plen) != 0 ||
+    if (!valid_download_url_chars(p->url) ||
+        strncmp(p->url, expected_prefix, plen) != 0 ||
         ulen <= plen + alen + 1 ||
         p->url[ulen - alen - 1] != '/' ||
-        strcmp(p->url + ulen - alen, p->elf) != 0) {
+        strcmp(p->url + ulen - alen, p->elf) != 0 ||
+        memchr(p->url + plen, '/', ulen - alen - 1 - plen) != NULL) {
         set_err(err_buf, err_cap, "Package download URL rejected by GitHub release policy");
         return -1;
     }

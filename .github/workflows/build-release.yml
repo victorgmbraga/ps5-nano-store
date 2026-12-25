@@ -330,7 +330,7 @@ jobs:
             fi
             if [[ -n "$store_elf" ]]; then
               printf '## PS5 Nano Store (Recommended)\n\n'
-              printf 'Send a single ELF to your PS5 to browse, install, batch-update, or uninstall Nano Store, Nano JB, and offline utility shortcuts directly from the PS5 browser:\n\n'
+              printf 'Send a single ELF to your PS5 to browse, install, or batch-update Nano Store, Nano JB, and offline utility shortcuts directly from the PS5 browser:\n\n'
               printf -- '- Run directly: [%s](https://github.com/%s/releases/download/%s/%s)\n' \
                 "$store_elf" "$REPO" "$TAG" "$store_elf"
               if [[ -f release-assets/manifest.json ]]; then

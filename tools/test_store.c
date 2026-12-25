@@ -53,6 +53,27 @@ static void test_sha256(const char *tmpdir) {
     write_file_str(path, vec);
     assert(manager_sha256_file(path, hex) == 0);
     assert(strcmp(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") == 0);
+
+    /* Chunked multi-block consistency (unaligned + multi-64-byte slices) */
+    uint8_t payload[517];
+    for (size_t i = 0; i < sizeof(payload); i++) payload[i] = (uint8_t)((i * 37u + 13u) & 0xFFu);
+    char hex_oneshot[65];
+    manager_sha256_init(&ctx);
+    manager_sha256_update(&ctx, payload, sizeof(payload));
+    manager_sha256_final(&ctx, digest);
+    manager_sha256_hex(digest, hex_oneshot);
+
+    static const size_t slices[] = { 1, 63, 64, 65, 130, 17, 177 };
+    size_t off = 0;
+    manager_sha256_init(&ctx);
+    for (size_t i = 0; i < sizeof(slices) / sizeof(slices[0]); i++) {
+        manager_sha256_update(&ctx, payload + off, slices[i]);
+        off += slices[i];
+    }
+    assert(off == sizeof(payload));
+    manager_sha256_final(&ctx, digest);
+    manager_sha256_hex(digest, hex);
+    assert(strcmp(hex, hex_oneshot) == 0);
 }
 
 static const char *VALID_JB_MANIFEST =
@@ -234,6 +255,28 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
         "\"sha256\":\"not-a-valid-sha256\","
         "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
     assert(manager_manifest_parse(bad_sha, strlen(bad_sha), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* Reserved Store HTTP port (MANAGER_PORT = 18199) */
+    const char *bad_port =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18199,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_port, strlen(bad_port), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* URL path traversal / query string injection */
+    const char *bad_url_trav =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/../../evil.elf\"}]}";
+    assert(manager_manifest_parse(bad_url_trav, strlen(bad_url_trav), MANAGER_ALLOWED_URL_PREFIX,
                                   &bad, err, sizeof(err)) != 0);
 }
 
@@ -647,6 +690,16 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     assert(manager_manifest_parse(bad_pkg_npxs, strlen(bad_pkg_npxs), MANAGER_ALLOWED_URL_PREFIX,
                                   &bad, err, sizeof(err)) != 0);
 
+    /* Package URL with extra slash inside release tag segment rejected */
+    const char *bad_pkg_slash =
+        "{\"schema\":1,\"version\":\"catalog\",\"tag\":\"catalog\",\"profiles\":[],\"packages\":[{"
+        "\"id\":\"prosperostore\",\"kind\":\"homebrew_zip\",\"app_name\":\"ProsperoStore\","
+        "\"title_id\":\"PPSA99000\",\"repo\":\"darkxex/ProsperoStore\",\"asset\":\"PPSA99000.zip\","
+        "\"sha256\":\"d09651af5acd53fd8fb903740112f762fa61be324f62b2d9e7ba067f6d443250\","
+        "\"size\":1024,\"url\":\"https://github.com/darkxex/ProsperoStore/releases/download/v1/sub/PPSA99000.zip\"}]}";
+    assert(manager_manifest_parse(bad_pkg_slash, strlen(bad_pkg_slash), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
     /* End-to-end ZIP extraction, 0777 permissions, installed_scan, upgrade, and rollback */
     char hb_root[256];
     char apps_root[256];
@@ -683,9 +736,11 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     size_t qn = manager_plan_update_all_ex(&m_next, apps_root, hb_root, 0, queue, 8);
     assert(qn == 1 && strcmp(queue[0], "prosperostore") == 0);
 
-    /* Failed upgrade (bad CRC, traversal, symlink, missing eboot) must fail
-     * AND preserve the existing installed PPSA99000 intact! */
-    const char *bad_zips[] = { "traversal.zip", "symlink.zip", "missing_eboot.zip", "bad_crc.zip" };
+    /* Failed upgrade (bad CRC, traversal, symlink, missing eboot, stored size mismatch)
+     * must fail AND preserve the existing installed PPSA99000 intact! */
+    const char *bad_zips[] = {
+        "traversal.zip", "symlink.zip", "missing_eboot.zip", "bad_crc.zip", "stored_mismatch.zip"
+    };
     for (size_t i = 0; i < sizeof(bad_zips) / sizeof(bad_zips[0]); i++) {
         snprintf(zip_path, sizeof(zip_path), "%s/%s", tmpdir, bad_zips[i]);
         assert(manager_zip_install_homebrew(zip_path, hb_root, &m_next.profiles[1],
@@ -704,6 +759,54 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     /* Stale audio file from v1.000.124 must no longer exist after atomic directory swap */
     snprintf(check_file, sizeof(check_file), "%s/PPSA99000/assets/audio/index.txt", hb_root);
     assert(stat(check_file, &st) != 0);
+
+    /* Dynamic offline scan must find all managed shortcuts (including newer/future apps)
+     * and homebrew packages, while ignoring unrelated retail PS5 games. */
+    {
+        char d[320], f[384];
+        /* Retail game without nano_meta.txt -> must be ignored */
+        snprintf(d, sizeof(d), "%s/PPSA01234", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/PPSA01234/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, "{\"titleId\":\"PPSA01234\",\"titleName\":\"Retail Game\"}");
+
+        /* Newer catalog shortcut WKUP00001 + future WKZZ00001 with nano_meta.txt */
+        snprintf(d, sizeof(d), "%s/WKUP00001", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/WKUP00001/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, "{\"titleId\":\"WKUP00001\",\"titleName\":\"PS5Upload\"}");
+        snprintf(f, sizeof(f), "%s/nano_meta.txt", d);
+        write_file_str(f, "profile=ps5upload\nversion=14.0.2\ntitle_id=WKUP00001\napp_name=PS5Upload\n");
+
+        snprintf(d, sizeof(d), "%s/WKZZ00001", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/WKZZ00001/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, "{\"titleId\":\"WKZZ00001\",\"titleName\":\"Future App\"}");
+        snprintf(f, sizeof(f), "%s/nano_meta.txt", d);
+        write_file_str(f, "profile=future-app\nversion=1.0\ntitle_id=WKZZ00001\napp_name=Future App\n");
+
+        /* Legacy pre-meta WKKS00001 must still be discovered and ranked first */
+        snprintf(d, sizeof(d), "%s/WKKS00001", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/WKKS00001/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, "{\"titleId\":\"WKKS00001\",\"titleName\":\"Nano JB\"}");
+
+        InstalledApp local_list[16];
+        size_t ln = manager_scan_local_installed(apps_root, hb_root, local_list, 16);
+        assert(ln == 4);
+        assert(strcmp(local_list[0].title_id, "WKKS00001") == 0 && local_list[0].legacy == 1);
+        assert(strcmp(local_list[1].title_id, "WKUP00001") == 0 && strcmp(local_list[1].profile_id, "ps5upload") == 0);
+        assert(strcmp(local_list[2].title_id, "WKZZ00001") == 0 && strcmp(local_list[2].profile_id, "future-app") == 0);
+        assert(strcmp(local_list[3].title_id, "PPSA99000") == 0 && local_list[3].kind == MANAGER_KIND_HOMEBREW_ZIP);
+    }
 }
 
 int main(int argc, char **argv) {

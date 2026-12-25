@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Self-contained FIPS 180-4 SHA-256 for verifying downloaded release ELFs. */
 
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -76,13 +77,33 @@ void manager_sha256_init(ManagerSha256Ctx *ctx) {
 }
 
 void manager_sha256_update(ManagerSha256Ctx *ctx, const uint8_t *data, size_t len) {
-    for (size_t i = 0; i < len; i++) {
-        ctx->data[ctx->datalen++] = data[i];
-        if (ctx->datalen == 64u) {
-            sha256_transform(ctx, ctx->data);
-            ctx->bitlen += 512u;
-            ctx->datalen = 0;
+    if (len == 0) return;
+
+    if (ctx->datalen > 0) {
+        size_t need = 64u - ctx->datalen;
+        if (len < need) {
+            memcpy(ctx->data + ctx->datalen, data, len);
+            ctx->datalen += (uint32_t)len;
+            return;
         }
+        memcpy(ctx->data + ctx->datalen, data, need);
+        sha256_transform(ctx, ctx->data);
+        ctx->bitlen += 512u;
+        ctx->datalen = 0;
+        data += need;
+        len -= need;
+    }
+
+    while (len >= 64u) {
+        sha256_transform(ctx, data);
+        ctx->bitlen += 512u;
+        data += 64u;
+        len -= 64u;
+    }
+
+    if (len > 0) {
+        memcpy(ctx->data, data, len);
+        ctx->datalen = (uint32_t)len;
     }
 }
 
@@ -130,11 +151,15 @@ int manager_sha256_file(const char *path, char out_hex[65]) {
 
     ManagerSha256Ctx ctx;
     manager_sha256_init(&ctx);
-    uint8_t buf[8192];
+    uint8_t stack_buf[8192];
+    uint8_t *heap_buf = (uint8_t *)malloc(65536u);
+    uint8_t *buf = heap_buf ? heap_buf : stack_buf;
+    size_t buf_cap = heap_buf ? 65536u : sizeof(stack_buf);
     size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+    while ((n = fread(buf, 1, buf_cap, f)) > 0) {
         manager_sha256_update(&ctx, buf, n);
     }
+    free(heap_buf);
     int failed = ferror(f);
     if (fclose(f) != 0) failed = 1;
     if (failed) {

@@ -71,15 +71,19 @@ static pid_t find_pid(const char *name) {
      * as exposed by the PS5 kernel: ki_pid at offset 72, ki_tdname at 447
      * (matches the layout used by the ps5-payload-dev SDK's klib). These
      * are ABI-specific; re-check if the kernel struct ever changes. */
-    for (uint8_t *ptr = buf; ptr < (buf + buf_size);) {
+    uint8_t *end = buf + buf_size;
+    for (uint8_t *ptr = buf; (size_t)(end - ptr) >= 467u;) {
         int ki_structsize = *(int *)ptr;
+        if (ki_structsize < 467 || (size_t)ki_structsize > (size_t)(end - ptr)) {
+            break;
+        }
         pid_t ki_pid = *(pid_t *)&ptr[72];
         char *ki_tdname = (char *)&ptr[447];
 
-        ptr += ki_structsize;
-        if (!strcmp(name, ki_tdname) && ki_pid != mypid) {
+        if (strncmp(name, ki_tdname, 20) == 0 && ki_pid != mypid) {
             pid = ki_pid;
         }
+        ptr += (size_t)ki_structsize;
     }
 
     free(buf);

@@ -66,6 +66,20 @@ def build_zip_fixtures(tmp):
     with open(bad_crc_zip, "wb") as f:
         f.write(raw)
 
+    # 7. Stored entry claiming smaller uncompressed size than compressed size
+    mismatch_zip = os.path.join(tmp, "stored_mismatch.zip")
+    with zipfile.ZipFile(mismatch_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("PPSA99000/eboot.bin", b"STORED_SIZE_MISMATCH_PAYLOAD")
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+    with open(mismatch_zip, "rb") as f:
+        mraw = bytearray(f.read())
+    cd_idx = mraw.find(b"PK\x01\x02")
+    assert cd_idx != -1
+    # Overwrite central-directory uncompressed size (offset +24) to 1 != comp_size
+    mraw[cd_idx + 24 : cd_idx + 28] = (1).to_bytes(4, "little")
+    with open(mismatch_zip, "wb") as f:
+        f.write(mraw)
+
 
 def main():
     sources = [

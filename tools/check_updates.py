@@ -129,13 +129,35 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
         else profile["id"]
     )
     archive_member = str(payload.get("archive_member") or "")
-    allow_pre = include_prereleases or is_prerelease_tag(payload.get("tag"))
+    pinned_idx = None
+    pinned_is_pre = False
+    for idx, rel_item in enumerate(releases):
+        if str(rel_item.get("tag_name") or "") == payload["tag"]:
+            pinned_idx = idx
+            pinned_is_pre = bool(rel_item.get("prerelease"))
+            break
+
+    allow_pre = include_prereleases or is_prerelease_tag(payload.get("tag")) or pinned_is_pre
     rel, asset = select_release_asset(
         releases,
         payload["asset"],
         archive_member=archive_member,
         include_prereleases=allow_pre,
     )
+    if rel is not None and pinned_idx is not None:
+        matched_idx = next((idx for idx, r in enumerate(releases) if r is rel), None)
+        if matched_idx is not None and matched_idx > pinned_idx:
+            # Never downgrade to a release older than the currently pinned tag.
+            pinned_rel, pinned_asset = select_release_asset(
+                [releases[pinned_idx]],
+                payload["asset"],
+                archive_member=archive_member,
+                include_prereleases=True,
+            )
+            if pinned_rel and pinned_asset:
+                rel, asset = pinned_rel, pinned_asset
+            else:
+                rel, asset = None, None
     if not rel or not asset:
         return {
             "profile": label,
@@ -261,11 +283,13 @@ def main(argv=None):
                 errors += 1
                 label = (
                     f"{profile['id']}/{payload['name']}"
-                    if len(profile["payloads"]) > 1
+                    if len(profile.get("payloads") or []) > 1
                     else profile["id"]
                 )
                 results.append({
                     "profile": label,
+                    "profile_id": profile["id"],
+                    "kind": profile.get("kind", "shortcut"),
                     "app_name": profile["app_name"],
                     "payload_name": payload["name"],
                     "repo": repo,
@@ -275,6 +299,9 @@ def main(argv=None):
                     "latest_tag": None,
                     "latest_asset": None,
                     "latest_sha256": "",
+                    "latest_size": 0,
+                    "download_url": "",
+                    "is_prerelease": False,
                     "release_url": "",
                     "published_at": "",
                     "update_available": False,

@@ -39,6 +39,9 @@ atomic_int webkit_data_cleared = 0;
 /* Guard so duplicate /clear-webkit-data requests cannot re-trigger cleanup. */
 static atomic_int webkit_clear_scheduled = 0;
 
+/* Guard so concurrent /install requests on MHD's thread pool cannot race. */
+static atomic_int install_in_progress = 0;
+
 /* Wobkot supports PS5 3.00 through 13.60. Read the firmware from the
  * User-Agent, or a ?fw= argument for desktop testing. */
 static int firmware_supported(struct MHD_Connection *conn) {
@@ -174,52 +177,65 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
          * homescreen app is only installed/updated now — never on startup —
          * so a shortcut is never created for a partial cache. On failure the
          * server stays up and the page tells the user to re-run the installer. */
-        int err = installer_install_app_if_needed();
-        if (err == 0) {
-            write_nano_install_meta();
+        if (atomic_exchange(&install_in_progress, 1) != 0) {
+            const char *busy = "Install already in progress";
+            resp = MHD_create_response_from_buffer(strlen(busy), (void *)busy,
+                                                   MHD_RESPMEM_PERSISTENT);
+            if (!resp) return MHD_NO;
+            MHD_add_response_header(resp, "Content-Type", "text/plain");
+            http_status = MHD_HTTP_CONFLICT;
+        } else {
+            int err = installer_install_app_if_needed();
+            if (err == 0) {
+                write_nano_install_meta();
 #if WKAL_HAS_SUPPRESS_APP_IDS
-            if (wkal_suppress_apply("/user/app", WKAL_SUPPRESS_APP_IDS,
-                                    WKAL_TITLE_ID, wkal_suppress_ps5_uninstall) == 0) {
-                installer_log("[WKALI] Suppressed duplicate shortcut(s): %s\n",
-                              WKAL_SUPPRESS_APP_IDS);
-            } else {
-                installer_log("[WKALI] Warning: could not suppress duplicate shortcut(s): %s\n",
-                              WKAL_SUPPRESS_APP_IDS);
-            }
+                if (wkal_suppress_apply("/user/app", WKAL_SUPPRESS_APP_IDS,
+                                        WKAL_TITLE_ID, wkal_suppress_ps5_uninstall) == 0) {
+                    installer_log("[WKALI] Suppressed duplicate shortcut(s): %s\n",
+                                  WKAL_SUPPRESS_APP_IDS);
+                } else {
+                    installer_log("[WKALI] Warning: could not suppress duplicate shortcut(s): %s\n",
+                                  WKAL_SUPPRESS_APP_IDS);
+                }
 #endif
 #if (WKAL_DISPLAY_LOCATION > 0 || WKAL_SORT_PRIORITY > 0)
-            int hp_rc = wkal_home_placement_apply(WKAL_TITLE_ID,
-                                                  WKAL_DISPLAY_LOCATION,
-                                                  WKAL_SORT_PRIORITY);
-            if (hp_rc == WKAL_HP_APPLIED) {
-                installer_log("[WKALI] Homescreen placement applied (dispLocation=%d, sortPriority=%d).\n",
-                              WKAL_DISPLAY_LOCATION, WKAL_SORT_PRIORITY);
-            } else if (hp_rc == WKAL_HP_UNCHANGED) {
-                installer_log("[WKALI] Homescreen placement already up to date.\n");
-            } else {
-                installer_log("[WKALI] Warning: homescreen placement update failed (%d); app still installed.\n",
-                              hp_rc);
-            }
+                int hp_rc = wkal_home_placement_apply(WKAL_TITLE_ID,
+                                                      WKAL_DISPLAY_LOCATION,
+                                                      WKAL_SORT_PRIORITY);
+                if (hp_rc == WKAL_HP_APPLIED) {
+                    installer_log("[WKALI] Homescreen placement applied (dispLocation=%d, sortPriority=%d).\n",
+                                  WKAL_DISPLAY_LOCATION, WKAL_SORT_PRIORITY);
+                } else if (hp_rc == WKAL_HP_UNCHANGED) {
+                    installer_log("[WKALI] Homescreen placement already up to date.\n");
+                } else {
+                    installer_log("[WKALI] Warning: homescreen placement update failed (%d); app still installed.\n",
+                                  hp_rc);
+                }
 #endif
-            installer_log("[WKALI] App installed. Stopping server...\n");
-            resp = MHD_create_response_from_buffer(strlen("OK"), (void *)"OK",
-                                                   MHD_RESPMEM_PERSISTENT);
-            MHD_add_response_header(resp, "Content-Type", "text/plain");
-            http_status = MHD_HTTP_OK;
-            atomic_store(&install_completed, 1);
-            atomic_store(&http_keep_running, 0);
-        } else {
-            installer_log("[WKALI] App install failed (%d). Staying up.\n", err);
-            const char *fail = "Install failed";
-            resp = MHD_create_response_from_buffer(strlen(fail), (void *)fail,
-                                                   MHD_RESPMEM_PERSISTENT);
-            MHD_add_response_header(resp, "Content-Type", "text/plain");
-            http_status = MHD_HTTP_INTERNAL_SERVER_ERROR;
+                installer_log("[WKALI] App installed. Stopping server...\n");
+                resp = MHD_create_response_from_buffer(strlen("OK"), (void *)"OK",
+                                                       MHD_RESPMEM_PERSISTENT);
+                if (!resp) return MHD_NO;
+                MHD_add_response_header(resp, "Content-Type", "text/plain");
+                http_status = MHD_HTTP_OK;
+                atomic_store(&install_completed, 1);
+                atomic_store(&http_keep_running, 0);
+            } else {
+                atomic_store(&install_in_progress, 0);
+                installer_log("[WKALI] App install failed (%d). Staying up.\n", err);
+                const char *fail = "Install failed";
+                resp = MHD_create_response_from_buffer(strlen(fail), (void *)fail,
+                                                       MHD_RESPMEM_PERSISTENT);
+                if (!resp) return MHD_NO;
+                MHD_add_response_header(resp, "Content-Type", "text/plain");
+                http_status = MHD_HTTP_INTERNAL_SERVER_ERROR;
+            }
         }
     } else if (strcmp(url, ROUTE_EXIT) == 0) {
         installer_log("[WKALI] Exit requested by client. Stopping server...\n");
         resp = MHD_create_response_from_buffer(2, (void *)"OK",
                                                MHD_RESPMEM_PERSISTENT);
+        if (!resp) return MHD_NO;
         MHD_add_response_header(resp, "Content-Type", "text/plain");
         http_status = MHD_HTTP_OK;
         atomic_store(&http_keep_running, 0);
@@ -229,6 +245,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                           WKALI_PORT);
             resp = MHD_create_response_from_buffer(2, (void *)"OK",
                                                    MHD_RESPMEM_PERSISTENT);
+            if (!resp) return MHD_NO;
             MHD_add_response_header(resp, "Content-Type", "text/plain");
             http_status = MHD_HTTP_OK;
             atomic_store(&webkit_data_cleared, 1);
@@ -237,6 +254,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             const char *fail = "Clear already requested";
             resp = MHD_create_response_from_buffer(strlen(fail), (void *)fail,
                                                    MHD_RESPMEM_PERSISTENT);
+            if (!resp) return MHD_NO;
             MHD_add_response_header(resp, "Content-Type", "text/plain");
             http_status = MHD_HTTP_CONFLICT;
         }
@@ -260,6 +278,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                     resp = MHD_create_response_from_buffer(strlen(oom),
                                                            (void *)oom,
                                                            MHD_RESPMEM_PERSISTENT);
+                    if (!resp) return MHD_NO;
                     MHD_add_response_header(resp, "Content-Type", "text/plain");
                     http_status = MHD_HTTP_SERVICE_UNAVAILABLE;
                     add_cors_headers(resp, origin);
@@ -276,6 +295,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                     resp = MHD_create_response_from_buffer(strlen(bad),
                                                            (void *)bad,
                                                            MHD_RESPMEM_PERSISTENT);
+                    if (!resp) return MHD_NO;
                     MHD_add_response_header(resp, "Content-Type", "text/plain");
                     http_status = MHD_HTTP_INTERNAL_SERVER_ERROR;
                     add_cors_headers(resp, origin);
@@ -312,6 +332,10 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
             resp = MHD_create_response_from_buffer(payload_size, payload,
                                                    mem_mode);
+            if (!resp) {
+                if (mem_mode == MHD_RESPMEM_MUST_FREE) free(payload);
+                return MHD_NO;
+            }
             MHD_add_response_header(resp, "Content-Type", entry->content_type);
             if (strcmp(url, ROUTE_CACHE_MANIFEST) == 0 ||
                 strstr(entry->content_type, "text/html") != NULL) {
@@ -323,6 +347,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             resp = MHD_create_response_from_buffer(strlen(not_found),
                                                    (void *)not_found,
                                                    MHD_RESPMEM_PERSISTENT);
+            if (!resp) return MHD_NO;
             MHD_add_response_header(resp, "Content-Type", "text/plain");
             http_status = MHD_HTTP_NOT_FOUND;
         }

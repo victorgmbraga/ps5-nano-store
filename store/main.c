@@ -118,6 +118,8 @@ int main(void) {
     usleep(400000);
     (void)wkal_close_browser();
     MHD_stop_daemon(daemon);
-    curl_global_cleanup();
+    if (manager_http_wait_idle(3000u) == 0) {
+        curl_global_cleanup();
+    }
     return 0;
 }

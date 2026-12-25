@@ -11,6 +11,10 @@ void manager_http_init(void);
 /* Kick off an asynchronous manifest.json fetch from GitHub Releases. */
 void manager_http_start_refresh(void);
 
+/* Wait up to timeout_ms for active background workers (refresh/batch) to finish.
+ * Returns 0 if idle, -1 if workers are still running when timeout expires. */
+int manager_http_wait_idle(unsigned int timeout_ms);
+
 /* MHD request handler and cleanup callback. */
 enum MHD_Result manager_http_on_request(void *cls,
                                         struct MHD_Connection *conn,

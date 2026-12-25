@@ -18,6 +18,15 @@ int manager_scan_profile_installed(const char *apps_root,
                                    const ManagerProfile *p,
                                    InstalledApp *out);
 
+/* Scan apps_root and homebrew_root for locally installed managed shortcuts
+ * and native homebrew packages (used in offline mode before the online
+ * manifest loads). Ignores unrelated retail PS5 titles.
+ * Returns number of installed items written to out (up to max_items). */
+size_t manager_scan_local_installed(const char *apps_root,
+                                    const char *homebrew_root,
+                                    InstalledApp *out,
+                                    size_t max_items);
+
 /* Write <apps_root>/<p->title_id>/sce_sys/nano_meta.txt after install/update.
  * Returns 0 on success, -1 on I/O error. */
 int manager_write_meta(const char *apps_root,

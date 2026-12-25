@@ -48,14 +48,14 @@ def rsvg_render(svg_path, size):
 
 def ql_render(svg_path, size):
     """Render via QuickLook; use a unique temp filename to dodge its cache."""
-    tmpdir = tempfile.mkdtemp(prefix="wkal-icon-")
-    tmp_svg = os.path.join(tmpdir, os.urandom(4).hex() + ".svg")
-    shutil.copyfile(svg_path, tmp_svg)
-    subprocess.run(["qlmanage", "-t", "-s", str(size), "-o", tmpdir, tmp_svg],
-                   check=True, capture_output=True)
-    rendered = os.path.join(tmpdir, os.path.basename(tmp_svg) + ".png")
-    with open(rendered, "rb") as f:
-        return f.read()
+    with tempfile.TemporaryDirectory(prefix="wkal-icon-") as tmpdir:
+        tmp_svg = os.path.join(tmpdir, os.urandom(4).hex() + ".svg")
+        shutil.copyfile(svg_path, tmp_svg)
+        subprocess.run(["qlmanage", "-t", "-s", str(size), "-o", tmpdir, tmp_svg],
+                       check=True, capture_output=True)
+        rendered = os.path.join(tmpdir, os.path.basename(tmp_svg) + ".png")
+        with open(rendered, "rb") as f:
+            return f.read()
 
 
 def find_renderer():

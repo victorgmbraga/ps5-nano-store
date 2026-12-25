@@ -12,6 +12,7 @@
 #include "net_client.h"
 
 typedef struct {
+    CURL *curl;
     char *buf;
     size_t len;
     size_t cap;
@@ -19,6 +20,7 @@ typedef struct {
 } MemWriter;
 
 typedef struct {
+    CURL *curl;
     FILE *fp;
     size_t written;
     size_t limit;
@@ -26,6 +28,14 @@ typedef struct {
     void *cb_ctx;
     size_t reported_total;
 } FileWriter;
+
+static int is_redirect_response(CURL *curl) {
+    long code = 0;
+    if (curl && curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) == CURLE_OK) {
+        return code >= 300L && code < 400L;
+    }
+    return 0;
+}
 
 static void set_err(char *buf, size_t cap, const char *msg) {
     if (buf && cap > 0) snprintf(buf, cap, "%s", msg);
@@ -35,6 +45,7 @@ static size_t mem_write_cb(void *ptr, size_t size, size_t nmemb, void *userdata)
     MemWriter *w = (MemWriter *)userdata;
     if (size != 0 && nmemb > SIZE_MAX / size) return 0;
     size_t bytes = size * nmemb;
+    if (is_redirect_response(w->curl)) return bytes;
     if (bytes > w->limit - w->len) return 0;
 
     if (w->len + bytes + 1 > w->cap) {
@@ -57,6 +68,7 @@ static size_t file_write_cb(void *ptr, size_t size, size_t nmemb, void *userdata
     FileWriter *w = (FileWriter *)userdata;
     if (size != 0 && nmemb > SIZE_MAX / size) return 0;
     size_t bytes = size * nmemb;
+    if (is_redirect_response(w->curl)) return bytes;
     if (bytes > w->limit - w->written) return 0;
 
     size_t ok = fwrite(ptr, 1, bytes, w->fp);
@@ -135,7 +147,7 @@ int manager_https_get_memory(const char *url,
         return -1;
     }
 
-    MemWriter writer = { NULL, 0, 0, max_bytes };
+    MemWriter writer = { curl, NULL, 0, 0, max_bytes };
     CURLcode res = configure_common_https(curl, url, 10L, 30L, max_bytes);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, mem_write_cb);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_WRITEDATA, &writer);
@@ -204,7 +216,7 @@ int manager_https_download_file(const char *url,
         return -1;
     }
 
-    FileWriter writer = { fp, 0, max_bytes, progress_cb, progress_ctx, 0 };
+    FileWriter writer = { curl, fp, 0, max_bytes, progress_cb, progress_ctx, 0 };
     CURLcode res = configure_common_https(curl, url, 15L, 600L, max_bytes);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 45L);

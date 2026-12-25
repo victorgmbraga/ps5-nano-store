@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+* **Larger Store app tiles (1 fewer column):** Increased the Store catalog grid minimum card width (`290px` → `345px`, gap `14px` → `16px`) and proportionally scaled card padding, typography, and icons (`56px` → `64px`) in `frontend/store/index.html` so the Store renders 1 column fewer across 1080p/1600p/1440p/1280p displays, with keyboard/focus accessibility, clean exit poll teardown, and deduplicated job/flash banners.
+* **Codebase hardening, bug fixes & optimizations:**
+  * Fixed `tools/check_updates.py` trying to downgrade apps pinned to GitHub prereleases without a prerelease tag suffix (e.g. `websrv` `v0.35` → `v0.34`), added a general no-downgrade guard, and added gzip + retry support to `tools/apply_updates.py` asset downloads.
+  * Replaced the stale 10-entry offline Title ID list in `store/http_server.c` with a dynamic local scanner (`manager_scan_local_installed()` in `store/installed_scan.c`) covering all managed shortcuts and `/data/homebrew` packages while ignoring retail titles.
+  * Hardened `store/manifest_parse.c` (reject `MANAGER_PORT` collisions, URL path traversal/query/fragment chars, and multi-segment release tags), `store/zip_extract.c` (reject Stored entries with mismatched compressed/uncompressed sizes, plus a 256-entry CRC-32 lookup table), `store/net_client.c` (discard 3xx redirect response bodies), `store/http_server.c` (safe POST overflow check, leading whitespace trim on `icons.json`, and graceful worker idle wait before `curl_global_cleanup()`), `store/dns_fallback_ps5.c` (atomic TXID counter and skip IPv4 UDP lookup on `AF_INET6` hints), and `store/ps5_exec.c` (unified `spawn_and_wait_elf()` with proper post-`SIGKILL` reaping).
+  * Optimized `store/sha256.c` with direct 64-byte block hashing and a 64 KiB file read buffer.
+  * Hardened installer helpers: bounds-checked `kinfo_proc` iteration in `src/main.c`, guarded `MHD_create_response_from_buffer` NULL checks and concurrent `/install` races in `src/http_server.c`, and fixed high-bit PS5 user ID rejection (`user_id == 0 || user_id == -1`) in `src/webkit_cleaner.c`.
+
+## v8
+
 * **Streamlined top-bar Store UI, no in-app uninstall, and stay-closed post-install flow:** Removed app uninstallation from **Nano Store** (UI cards, offline mode, and `/api/uninstall` backend route, since apps can be deleted directly from the PS5 homescreen), moved all action buttons (**Install Selected**, **Update Installed**, **Reinstall All**) into the top bar and removed the bottom action bar, and kept **Nano Store** closed after installations and updates (closing after `homebrew_zip` installs as well, and stopping the old daemon cleanly after a `nano-store` self-update so the next launch loads the new version).
 
 ## v7
@@ -21,6 +31,7 @@
 
 ## Catalog Updates (rolling `catalog` release — no Store binary bump required)
 
+* Updated **PSWloader** (`v1.4.1` → `v1.4.12`), **PS5Upload** (`v14.0.1` → `v14.0.2`), **PrefBar** (`v0.4.0` → `v0.4.1`), and **Garlic Save Manager** (`v2.0.8` → `v2.0.8-sdk-src`).
 * Added **PS5Upload** (`ps5upload`, `WKUP00001`, `:18201`, AVA1 `:9120`, Minion Web UI `:9180`, suppresses `PSUP00001`) by **PhantomPtr** (`phantomptr/ps5upload` `v14.0.1`) with a custom SVG icon (`assets/ps5upload-icon.svg`).
 * Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4` to `v1.4.1` (same `r6.2.58` loader revision with updated version labels; the upstream MediaTek Wi-Fi and health-check fixes ship in its Windows-side Updater).
 * Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4-PRE3.1` to `v1.4` (PS5 Pro support, NAGi 39v10 GPU driver stack, redesigned Dashboard UI, and display/hardware improvements).

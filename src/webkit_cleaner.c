@@ -553,7 +553,8 @@ int installer_clear_webkit_data(void) {
     /* Only the foreground (signed-in) user's origin cache is cleared. */
     extern int sceUserServiceGetForegroundUser(int *);
     int user_id = -1;
-    if (sceUserServiceGetForegroundUser(&user_id) != 0 || user_id <= 0) {
+    if (sceUserServiceGetForegroundUser(&user_id) != 0 ||
+        user_id == 0 || user_id == -1) {
         installer_log(INSTALLER_LOG_PREFIX " Cannot determine current user\n");
         return -1;
     }

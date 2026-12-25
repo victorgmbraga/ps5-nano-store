@@ -864,6 +864,69 @@ def main():
             f"include_prereleases=True should detect prerelease: {res_inc_pre}",
         )
 
+        # Profile pinned to a GitHub prerelease without a prerelease tag suffix (e.g. websrv v0.35)
+        # must stay on v0.35 instead of downgrading to an older stable v0.34.
+        mock_pinned_pre = [
+            {
+                "tag_name": websrv["payload"]["tag"],
+                "draft": False,
+                "prerelease": True,
+                "html_url": "https://example.invalid/websrv-v0.35",
+                "published_at": "2026-10-10T22:31:52Z",
+                "assets": [{"name": websrv["payload"]["asset"], "digest": "sha256:" + websrv["payload"]["sha256"]}],
+            },
+            {
+                "tag_name": "v0.34",
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://example.invalid/websrv-v0.34",
+                "published_at": "2026-08-02T19:51:42Z",
+                "assets": [{"name": websrv["payload"]["asset"], "digest": "sha256:" + "8" * 64}],
+            },
+        ]
+        res_pinned_pre = check_updates.compare_profile_release(websrv, mock_pinned_pre)
+        require(
+            res_pinned_pre["update_available"] is False
+            and res_pinned_pre["latest_tag"] == websrv["payload"]["tag"]
+            and res_pinned_pre["status"] == "up-to-date",
+            f"pinned prerelease must not downgrade to older stable: {res_pinned_pre}",
+        )
+
+        # No-downgrade guard: if a newer release omits the expected asset, never pick a release
+        # older than the currently pinned tag.
+        mock_no_downgrade = [
+            {
+                "tag_name": "v9.99",
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://example.invalid/v9.99",
+                "published_at": "2026-12-31T00:00:00Z",
+                "assets": [{"name": "README.txt"}],
+            },
+            {
+                "tag_name": elfldr["payload"]["tag"],
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://example.invalid/current",
+                "published_at": "2026-11-19T00:00:00Z",
+                "assets": [{"name": elfldr["payload"]["asset"], "digest": "sha256:" + elfldr["payload"]["sha256"]}],
+            },
+            {
+                "tag_name": "v0.27",
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://example.invalid/old",
+                "published_at": "2026-10-01T00:00:00Z",
+                "assets": [{"name": elfldr["payload"]["asset"], "digest": "sha256:" + "7" * 64}],
+            },
+        ]
+        res_no_down = check_updates.compare_profile_release(elfldr, mock_no_downgrade)
+        require(
+            res_no_down["update_available"] is False
+            and res_no_down["latest_tag"] == elfldr["payload"]["tag"],
+            f"must never downgrade to older release: {res_no_down}",
+        )
+
         # apply_updates ELF validation, zip extraction, profile JSON & README patching
         valid_elf = bytearray(128)
         valid_elf[0:4] = b"\x7fELF"

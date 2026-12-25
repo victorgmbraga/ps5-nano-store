@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -71,9 +72,10 @@ static size_t collect_dns_servers(struct in_addr *servers, size_t cap) {
 }
 
 static int query_server(const char *host, struct in_addr server, uint32_t *addr_out) {
-    static unsigned int counter = 0;
+    static _Atomic unsigned int counter = 0;
+    unsigned int seq = atomic_fetch_add_explicit(&counter, 1u, memory_order_relaxed) + 1u;
     uint16_t id = (uint16_t)(((unsigned int)time(NULL) * 2654435761u) ^
-                             (unsigned int)(uintptr_t)&id ^ ++counter);
+                             (unsigned int)(uintptr_t)&id ^ seq);
     uint8_t packet[DNS_FALLBACK_MAX_PACKET];
     size_t len = manager_dns_build_query(host, id, packet, sizeof(packet));
     if (len == 0) return -1;
@@ -122,6 +124,9 @@ int __wrap_getaddrinfo(const char *node, const char *service,
                        const struct addrinfo *hints, struct addrinfo **res) {
     int rc = __real_getaddrinfo(node, service, hints, res);
     if (rc == 0 || !node || (hints && (hints->ai_flags & AI_NUMERICHOST))) {
+        return rc;
+    }
+    if (hints && hints->ai_family != AF_UNSPEC && hints->ai_family != AF_INET) {
         return rc;
     }
     struct in_addr numeric;
