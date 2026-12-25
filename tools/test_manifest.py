@@ -433,8 +433,10 @@ def test_store_assets_and_ui_js():
         "Store UI must render developer credits on app cards",
     )
     require(
-        "max-width: none;" in html_text and "sortProfilesForDisplay" in html_text,
-        "Store UI must use full-width layout and sort installed apps first",
+        "max-width: none;" in html_text
+        and "minmax(345px, 1fr)" in html_text
+        and "sortProfilesForDisplay" in html_text,
+        "Store UI must use full-width layout with larger tiles (1 fewer column) and sort installed apps first",
     )
     require(
         'class="actionbar"' not in html_text
