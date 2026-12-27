@@ -33,6 +33,10 @@
 #define WKAL_PAYLOAD_COUNT 1
 #endif
 
+#ifndef WKAL_APP_NAME
+#define WKAL_APP_NAME "Nano Store"
+#endif
+
 #ifndef WKAL_TITLE_ID
 #define WKAL_TITLE_ID "WKKS00001"
 #endif
@@ -75,6 +79,8 @@
 #include "browser_close.h"
 #include "elfldr.h"
 #include "log.h"
+#include "notify.h"
+#include "proc_find.h"
 #include "runner_plan.h"
 #include "shellcore_guard.h"
 #if WKAL_HIDE_AFTER_LAUNCH
@@ -109,15 +115,20 @@ static pid_t ps5_spawn(const char *process_name,
   return elfldr_spawn(-1, argv, elf, elf_size);
 }
 
+static pid_t ps5_find_pid(const char *process_name) {
+  pid_t pid = wkal_find_pid(process_name);
+  return pid > 0 ? pid : -1;
+}
+
 static int ps5_is_alive(pid_t pid, const char *process_name) {
-  if (kill(pid, 0) == 0 || errno != ESRCH) {
+  if (pid > 0 && (kill(pid, 0) == 0 || errno != ESRCH)) {
     return 1;
   }
-  return elfldr_find_pid(process_name) > 0;
+  return ps5_find_pid(process_name) > 0;
 }
 
 static const wkal_runner_ops_t ps5_runner_ops = {
-    .find_pid = elfldr_find_pid,
+    .find_pid = ps5_find_pid,
     .sanity_check = elfldr_sanity_check,
     .spawn = ps5_spawn,
     .is_alive = ps5_is_alive,
@@ -128,8 +139,7 @@ static const wkal_runner_ops_t ps5_runner_ops = {
 static void wait_for_browser_settle(void) {
   /* Give SceNKWebProcess time to unload/suspend after navigating home so
    * kernel memory fragmentation from Wobkot/WebKit settles before heavy
-   * payloads (especially kstuff-ng's 4 MiB M_NOWAIT pools at core_main.c:125).
-   * Single lightweight loaders like elfldr only need a brief pause. */
+   * payloads. Single lightweight loaders like elfldr only need a brief pause. */
   const int is_lightweight =
       (WKAL_RUNNER_PAYLOAD_COUNT == 1 &&
        strcmp(WKAL_PAYLOAD_PROCESS_NAME, "elfldr-boot.elf") == 0);
@@ -137,7 +147,9 @@ static void wait_for_browser_settle(void) {
   int browser_exited = 0;
 
   for (int i = 0; i < max_polls; i++) {
-    if (elfldr_find_pid("SceNKWebProcess") <= 0) {
+    /* Only treat explicit 0 ("not running") as exited; transient sysctl
+     * errors (-1) keep polling instead of starting payloads prematurely. */
+    if (wkal_browser_is_running() == 0) {
       browser_exited = 1;
       break;
     }
@@ -202,6 +214,9 @@ static void open_web_ui(void) {
 int main(void) {
   pid_t mypid = getpid();
 
+  signal(SIGPIPE, SIG_IGN);
+  signal(SIGHUP, SIG_IGN);
+
   if (elfldr_raise_privileges(mypid)) {
     LOG_PUTS("runner: unable to raise privileges");
     return 1;
@@ -238,9 +253,15 @@ int main(void) {
                             WKAL_TITLE_ID, wkal_suppress_ps5_uninstall);
 #endif
 
-  int payload_ok = wkal_runner_execute(wkal_runner_payloads,
-                                       WKAL_RUNNER_PAYLOAD_COUNT,
-                                       &ps5_runner_ops);
+  const char *failed_name = NULL;
+  int payload_ok = wkal_runner_execute_ex(wkal_runner_payloads,
+                                          WKAL_RUNNER_PAYLOAD_COUNT,
+                                          &ps5_runner_ops,
+                                          &failed_name);
+  if (!payload_ok) {
+    notify("%s: %s failed to start",
+           WKAL_APP_NAME, failed_name ? failed_name : "payload");
+  }
 
 #if WKAL_HIDE_AFTER_LAUNCH
   /* Hide the shortcut strictly in SceShellUI RAM only after every required

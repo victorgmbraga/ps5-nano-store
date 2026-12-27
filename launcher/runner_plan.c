@@ -14,7 +14,8 @@
 #define WKAL_RETRY_SETTLE_MS 2000u
 #define WKAL_DEFAULT_VERIFY_MS 1500u
 
-static void runner_logf(const wkal_runner_ops_t *ops, const char *fmt, ...) {
+static __attribute__((format(printf, 2, 3))) void
+runner_logf(const wkal_runner_ops_t *ops, const char *fmt, ...) {
   char buf[256];
   va_list ap;
 
@@ -65,7 +66,7 @@ static int prepare_payload_buffer(const wkal_payload_asset_t *p,
 
   if (!p->compressed) {
     if (p->stored_size < p->orig_size) {
-      runner_logf(ops, "runner: %s payload truncated (%zu < %zu)",
+      runner_logf(ops, "runner: %s uncompressed size mismatch (stored=%zu, orig=%zu)",
                   label, p->stored_size, p->orig_size);
       return 0;
     }
@@ -98,9 +99,13 @@ static int prepare_payload_buffer(const wkal_payload_asset_t *p,
   return 1;
 }
 
-int wkal_runner_execute(const wkal_payload_asset_t *payloads,
-                        size_t count,
-                        const wkal_runner_ops_t *ops) {
+int wkal_runner_execute_ex(const wkal_payload_asset_t *payloads,
+                           size_t count,
+                           const wkal_runner_ops_t *ops,
+                           const char **out_failed_name) {
+  if (out_failed_name) {
+    *out_failed_name = NULL;
+  }
   if (!payloads || count == 0 || !ops || !ops->spawn || !ops->sanity_check) {
     return 0;
   }
@@ -137,22 +142,28 @@ int wkal_runner_execute(const wkal_payload_asset_t *payloads,
       if (child <= 0) {
         runner_logf(ops, "runner: failed to spawn %s", label);
         step_ok = 0;
-      } else if (p->retry_on_early_exit && ops->is_alive && ops->sleep_ms) {
+      } else if ((p->retry_on_early_exit || p->verify_ms > 0) &&
+                 ops->is_alive && ops->sleep_ms) {
         unsigned int verify_ms =
             p->verify_ms > 0 ? p->verify_ms : WKAL_DEFAULT_VERIFY_MS;
         ops->sleep_ms(verify_ms);
         if (!ops->is_alive(child, p->process_name)) {
-          runner_logf(ops, "%s exited early; retrying once after settle...", label);
-          ops->sleep_ms(WKAL_RETRY_SETTLE_MS);
-          child = ops->spawn(p->process_name, elf, elf_size);
-          if (child <= 0) {
-            runner_logf(ops, "runner: retry spawn failed for %s", label);
+          if (!p->retry_on_early_exit) {
+            runner_logf(ops, "%s exited early during verification", label);
             step_ok = 0;
           } else {
-            ops->sleep_ms(verify_ms);
-            if (!ops->is_alive(child, p->process_name)) {
-              runner_logf(ops, "%s exited early again after retry", label);
+            runner_logf(ops, "%s exited early; retrying once after settle...", label);
+            ops->sleep_ms(WKAL_RETRY_SETTLE_MS);
+            child = ops->spawn(p->process_name, elf, elf_size);
+            if (child <= 0) {
+              runner_logf(ops, "runner: retry spawn failed for %s", label);
               step_ok = 0;
+            } else {
+              ops->sleep_ms(verify_ms);
+              if (!ops->is_alive(child, p->process_name)) {
+                runner_logf(ops, "%s exited early again after retry", label);
+                step_ok = 0;
+              }
             }
           }
         }
@@ -166,6 +177,9 @@ int wkal_runner_execute(const wkal_payload_asset_t *payloads,
 
     if (!step_ok) {
       if (p->required) {
+        if (out_failed_name) {
+          *out_failed_name = label;
+        }
         all_required_ok = 0;
         break;
       }
@@ -179,4 +193,10 @@ int wkal_runner_execute(const wkal_payload_asset_t *payloads,
   }
 
   return all_required_ok;
+}
+
+int wkal_runner_execute(const wkal_payload_asset_t *payloads,
+                        size_t count,
+                        const wkal_runner_ops_t *ops) {
+  return wkal_runner_execute_ex(payloads, count, ops, NULL);
 }

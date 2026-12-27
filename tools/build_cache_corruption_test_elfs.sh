@@ -2,13 +2,11 @@
 # Build test ELFs that simulate a corrupted WebKit AppCache.
 #
 # Produces:
-#   installer-simulate-once.elf   - every cache download fails until the user
-#                                   confirms "Clear WebKit Data & Retry", then
-#                                   the post-clear retry succeeds (tests the
-#                                   full repair flow end to end)
-#   installer-simulate-always.elf - every cache download always fails, so the
-#                                   retry also errors (tests the terminal
-#                                   "Cache issue persists" path)
+#   installer-simulate-once.elf   - cache download fails until the one-shot
+#                                   silent self-heal clears the origin cache,
+#                                   then the ?retry=1 attempt succeeds
+#   installer-simulate-always.elf - cache download always fails, verifying the
+#                                   non-looping terminal failure path on retry=1
 #
 # The build ends with a normal (SIMULATE=0) installer.elf restored.
 #

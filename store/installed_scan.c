@@ -3,6 +3,8 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +91,11 @@ int manager_scan_installed(const char *apps_root,
         }
         if (out->profile_id[0] != '\0' && out->version[0] != '\0') {
             out->legacy = 0;
+            if (out->app_name[0] == '\0' &&
+                read_small_file(param_path, buf, sizeof(buf), &len) == 0 && len > 0) {
+                (void)manager_json_extract_string(buf, len, "titleName",
+                                                  out->app_name, sizeof(out->app_name));
+            }
             return 0;
         }
     }
@@ -220,10 +227,25 @@ size_t manager_scan_local_installed(const char *apps_root,
     return count;
 }
 
+static int meta_has_line_break(const char *s) {
+    if (!s) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '\n' || *p == '\r') return 1;
+    }
+    return 0;
+}
+
 int manager_write_meta(const char *apps_root,
                        const ManagerProfile *p,
                        const char *version) {
-    if (!apps_root || !p || !version) return -1;
+    if (!apps_root || !p || !p->id[0] || !p->title_id[0] || !version || !version[0]) {
+        return -1;
+    }
+    if (meta_has_line_break(p->id) || meta_has_line_break(version) ||
+        meta_has_line_break(p->title_id) || meta_has_line_break(p->app_name) ||
+        meta_has_line_break(p->repo) || meta_has_line_break(p->sha256)) {
+        return -1;
+    }
     char meta_path[320];
     char tmp_path[336];
     int mn = snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt",
@@ -231,6 +253,12 @@ int manager_write_meta(const char *apps_root,
     if (mn <= 0 || (size_t)mn >= sizeof(meta_path)) return -1;
     int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", meta_path);
     if (tn <= 0 || (size_t)tn >= sizeof(tmp_path)) return -1;
+
+    struct stat st;
+    if ((lstat(meta_path, &st) == 0 && !S_ISREG(st.st_mode)) ||
+        (lstat(tmp_path, &st) == 0 && !S_ISREG(st.st_mode))) {
+        return -1;
+    }
 
     /* Preserve suppress_app_ids written by the profile's own installer ELF. */
     char suppress_ids[128] = "";
@@ -250,8 +278,21 @@ int manager_write_meta(const char *apps_root,
         }
     }
 
-    FILE *f = fopen(tmp_path, "wb");
-    if (!f) return -1;
+    int open_flags = O_WRONLY | O_CREAT | O_TRUNC;
+#ifdef O_NOFOLLOW
+    open_flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    open_flags |= O_CLOEXEC;
+#endif
+    int fd = open(tmp_path, open_flags, 0644);
+    if (fd < 0) return -1;
+    FILE *f = fdopen(fd, "wb");
+    if (!f) {
+        close(fd);
+        (void)unlink(tmp_path);
+        return -1;
+    }
     int rc = fprintf(f, "profile=%s\nversion=%s\ntitle_id=%s\napp_name=%s\n",
                      p->id, version, p->title_id, p->app_name);
     if (rc >= 0 && p->kind == MANAGER_KIND_HOMEBREW_ZIP) {
@@ -268,7 +309,8 @@ int manager_write_meta(const char *apps_root,
     }
     int io_err = (rc < 0 || ferror(f) != 0);
     if (fflush(f) != 0) io_err = 1;
-    if (!io_err && fsync(fileno(f)) != 0) io_err = 1;
+    if (!io_err && fsync(fileno(f)) != 0 &&
+        errno != EINVAL && errno != ENOTSUP && errno != EROFS) io_err = 1;
     if (fclose(f) != 0) io_err = 1;
     if (io_err) {
         (void)unlink(tmp_path);
@@ -333,10 +375,11 @@ const ManagerProfile *manager_match_installed_variant(const ManagerManifest *m,
                                                       const InstalledApp *inst) {
     if (!m || !inst || !inst->installed) return NULL;
 
-    /* 1. Exact profile_id match within the same Title ID */
+    /* 1. Exact profile_id match within the same Title ID & kind */
     if (inst->profile_id[0] != '\0') {
         const ManagerProfile *exact = manager_find_profile(m, inst->profile_id);
-        if (exact && strcmp(exact->title_id, inst->title_id) == 0) {
+        if (exact && exact->kind == inst->kind &&
+            strcmp(exact->title_id, inst->title_id) == 0) {
             return exact;
         }
     }
@@ -345,24 +388,27 @@ const ManagerProfile *manager_match_installed_variant(const ManagerManifest *m,
     if (inst->app_name[0] != '\0') {
         for (size_t i = 0; i < m->profile_count; i++) {
             const ManagerProfile *p = &m->profiles[i];
-            if (strcmp(p->title_id, inst->title_id) == 0 &&
+            if (p->kind == inst->kind &&
+                strcmp(p->title_id, inst->title_id) == 0 &&
                 strcmp(p->app_name, inst->app_name) == 0) {
                 return p;
             }
         }
     }
 
-    /* 3. Fallback to base profile (variant_of == "") for that Title ID */
+    /* 3. Fallback to base profile (variant_of == "") for that Title ID & kind */
     for (size_t i = 0; i < m->profile_count; i++) {
         const ManagerProfile *p = &m->profiles[i];
-        if (strcmp(p->title_id, inst->title_id) == 0 && p->variant_of[0] == '\0') {
+        if (p->kind == inst->kind &&
+            strcmp(p->title_id, inst->title_id) == 0 && p->variant_of[0] == '\0') {
             return p;
         }
     }
 
-    /* 4. Final fallback: first profile with that Title ID */
+    /* 4. Final fallback: first profile with that Title ID & kind */
     for (size_t i = 0; i < m->profile_count; i++) {
-        if (strcmp(m->profiles[i].title_id, inst->title_id) == 0) {
+        if (m->profiles[i].kind == inst->kind &&
+            strcmp(m->profiles[i].title_id, inst->title_id) == 0) {
             return &m->profiles[i];
         }
     }
@@ -378,6 +424,7 @@ size_t manager_plan_update_all_ex(const ManagerManifest *m,
     if (!m || !apps_root || !out_ids || max_ids == 0) return 0;
 
     char seen_tids[MANAGER_MAX_PROFILES][16];
+    ManagerProfileKind seen_kinds[MANAGER_MAX_PROFILES];
     size_t seen_count = 0;
     size_t queued = 0;
 
@@ -386,12 +433,13 @@ size_t manager_plan_update_all_ex(const ManagerManifest *m,
         const char *tid = entry->title_id;
         int already = 0;
         for (size_t j = 0; j < seen_count; j++) {
-            if (strcmp(seen_tids[j], tid) == 0) {
+            if (seen_kinds[j] == entry->kind && strcmp(seen_tids[j], tid) == 0) {
                 already = 1;
                 break;
             }
         }
         if (already) continue;
+        seen_kinds[seen_count] = entry->kind;
         snprintf(seen_tids[seen_count++], 16, "%s", tid);
 
         InstalledApp inst;

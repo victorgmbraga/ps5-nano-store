@@ -2,8 +2,10 @@
 /* PS5 native ELF execution and HomeUI reload helpers for Nano Store. */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,9 +19,11 @@
 #include "assets_browser_fullscreen.h"
 #include "elfldr.h"
 #include "home_placement.h"
+#include "http_server.h"
 #include "inflate.h"
 #include "installer_support.h"
 #include "manager.h"
+#include "proc_find.h"
 #include "ps5_exec.h"
 #include "shellui_hide.h"
 
@@ -104,9 +108,27 @@ static int spawn_and_wait_elf(const uint8_t *elf_buf,
 
     char *const argv[] = {(char *)thread_name, 0};
     signal(SIGCHLD, SIG_DFL);
-    pid_t child = elfldr_spawn(-1, argv, elf_buf, elf_size);
+
+    /* Temporarily switch SIGTERM/SIGINT to SIG_DFL around elfldr_spawn() so a
+     * caught signal cannot EINTR kevent()/waitpid() and trigger free(stack) UAF
+     * on the RFMEM child stack, without leaving signals blocked/ignored across
+     * execve() in the spawned installer process. */
+    struct sigaction dfl, old_term, old_int;
+    memset(&dfl, 0, sizeof(dfl));
+    dfl.sa_handler = SIG_DFL;
+    sigemptyset(&dfl.sa_mask);
+    (void)sigaction(SIGTERM, &dfl, &old_term);
+    (void)sigaction(SIGINT, &dfl, &old_int);
+    pid_t child = -1;
+    if (atomic_load(&g_manager_keep_running)) {
+        child = elfldr_spawn(-1, argv, elf_buf, elf_size);
+    }
+    (void)sigaction(SIGTERM, &old_term, NULL);
+    (void)sigaction(SIGINT, &old_int, NULL);
+
     if (child <= 0) {
-        set_err(err_buf, err_cap, "elfldr_spawn failed");
+        set_err(err_buf, err_cap,
+                atomic_load(&g_manager_keep_running) ? "elfldr_spawn failed" : "Interrupted by shutdown");
         return -1;
     }
 
@@ -116,6 +138,8 @@ static int spawn_and_wait_elf(const uint8_t *elf_buf,
     unsigned int max_ticks = (timeout_sec > 0 ? timeout_sec : 180u) * 5u; /* 200ms ticks */
     int exited = 0;
     int exit_ok = 0;
+    int exit_unknown = 0;
+    int aborted = 0;
 
     for (unsigned int tick = 0; tick < max_ticks; tick++) {
         int status = 0;
@@ -137,31 +161,58 @@ static int spawn_and_wait_elf(const uint8_t *elf_buf,
             break;
         }
         if (w < 0 && errno == ECHILD) {
-            /* Already reaped; poll process liveness by pid and thread name. */
+            /* Already reaped; poll process liveness strictly (require explicit
+             * 0 from wkal_find_pid so transient sysctl errors never short-circuit). */
             if ((kill(child, 0) != 0 && errno == ESRCH) &&
-                elfldr_find_pid(thread_name) <= 0) {
+                wkal_find_pid(thread_name) == 0) {
                 exited = 1;
                 exit_ok = 1;
+                exit_unknown = 1;
                 break;
             }
+        }
+        if (!atomic_load(&g_manager_keep_running)) {
+            aborted = 1;
+            break;
         }
         usleep(200000);
     }
 
     if (!exited) {
+        if (aborted) {
+            (void)kill(child, SIGTERM);
+            for (int t = 0; t < 15; t++) {
+                usleep(200000);
+                pid_t w = waitpid(child, NULL, WNOHANG);
+                if (w == child || (w < 0 && errno == ECHILD && kill(child, 0) != 0 && errno == ESRCH)) {
+                    break;
+                }
+            }
+        }
         (void)kill(child, SIGKILL);
         for (int reap = 0; reap < 10; reap++) {
             pid_t w = waitpid(child, NULL, WNOHANG);
             if (w == child || (w < 0 && errno == ECHILD)) break;
             usleep(100000);
         }
+        /* If Nano JB (wkks.elf) timed out or was interrupted while running its
+         * bundled Nano Store companion installer (wkmn.elf), stop the grandchild
+         * too so it cannot contest the PS5 browser with subsequent batch items. */
+        if (strcmp(thread_name, "wkks.elf") == 0) {
+            pid_t comp = wkal_find_pid("wkmn.elf");
+            if (comp > 0) {
+                (void)kill(comp, SIGKILL);
+            }
+        }
         if (err_buf && err_cap) {
-            snprintf(err_buf, err_cap, "%s timed out", label);
+            snprintf(err_buf, err_cap, "%s %s", label,
+                     aborted ? "interrupted by shutdown" : "timed out");
         }
         return -1;
     }
 
-    return exit_ok ? 0 : -1;
+    if (!exit_ok) return -1;
+    return exit_unknown ? 1 : 0;
 }
 
 int manager_run_installer_elf(const char *elf_path,
@@ -174,17 +225,31 @@ int manager_run_installer_elf(const char *elf_path,
         return -1;
     }
 
-    FILE *f = fopen(elf_path, "rb");
-    if (!f) {
+    int open_flags = O_RDONLY;
+#ifdef O_NOFOLLOW
+    open_flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    open_flags |= O_CLOEXEC;
+#endif
+    int fd = open(elf_path, open_flags);
+    if (fd < 0) {
         set_err(err_buf, err_cap, "Failed to open downloaded ELF");
         return -1;
     }
 
     struct stat st;
-    if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
         (size_t)st.st_size > MANAGER_MAX_ELF_SIZE) {
-        fclose(f);
+        close(fd);
         set_err(err_buf, err_cap, "Downloaded ELF has invalid size");
+        return -1;
+    }
+
+    FILE *f = fdopen(fd, "rb");
+    if (!f) {
+        close(fd);
+        set_err(err_buf, err_cap, "Failed to wrap downloaded ELF");
         return -1;
     }
 
@@ -241,7 +306,8 @@ int manager_enable_browser_fullscreen(void) {
     unsigned long dest_len = (unsigned long)assets_browser_fullscreen_raw_size;
     unsigned long src_len = (unsigned long)assets_browser_fullscreen_z_size;
     int prc = puff(elf_buf, &dest_len, assets_browser_fullscreen_z, &src_len);
-    if (prc != 0 || dest_len != (unsigned long)assets_browser_fullscreen_raw_size) {
+    if (prc != 0 || dest_len != (unsigned long)assets_browser_fullscreen_raw_size ||
+        src_len != (unsigned long)assets_browser_fullscreen_z_size) {
         free(elf_buf);
         installer_log("[WKMG] Browser fullscreen inflate failed (rc=%d)\n", prc);
         return -1;

@@ -62,7 +62,7 @@ RE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 RE_TITLE_ID = re.compile(r"^[A-Z0-9]{9}$")
 RE_THREAD_NAME = re.compile(r"^[A-Za-z0-9._-]{1,15}$")
 RE_ELF_PREFIX = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-RE_PROCESS_NAME = re.compile(r"^[A-Za-z0-9._-]{1,31}$")
+RE_PROCESS_NAME = re.compile(r"^[A-Za-z0-9._-]{1,19}$")
 RE_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 RE_SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 RE_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -229,7 +229,7 @@ def _normalize_payload(raw_payload, idx, profile_id, app_name, deps_dir, base_di
     ).strip()
     if not RE_PROCESS_NAME.match(process_name):
         raise ProfileError(
-            f"Invalid {label}.process_name {process_name!r}; expected 1..31 chars matching {RE_PROCESS_NAME.pattern}"
+            f"Invalid {label}.process_name {process_name!r}; expected 1..19 chars matching {RE_PROCESS_NAME.pattern}"
         )
 
     dedup_raw = (

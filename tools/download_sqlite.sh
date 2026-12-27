@@ -47,12 +47,21 @@ os.makedirs(dest_dir, exist_ok=True)
 print(f"Downloading SQLite amalgamation from {SQLITE_URL}...")
 last_err = None
 blob = None
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not str(newurl).lower().startswith("https://"):
+            raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_HTTPS_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
+
 for attempt in range(5):
     try:
         req = urllib.request.Request(
             SQLITE_URL, headers={"User-Agent": "ps5-nano-store-build"}
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with _HTTPS_OPENER.open(req, timeout=60) as resp:
             blob = resp.read()
         break
     except Exception as exc:
@@ -64,20 +73,24 @@ if blob is None:
     print(f"Error: failed to download SQLite amalgamation ({last_err}).", file=sys.stderr)
     sys.exit(1)
 
-with zipfile.ZipFile(io.BytesIO(blob)) as zf:
-    extracted = {}
-    for member in zf.namelist():
-        base = os.path.basename(member)
-        if base in EXPECTED:
-            data = zf.read(member)
-            actual = hashlib.sha256(data).hexdigest()
-            if actual != EXPECTED[base]:
-                print(
-                    f"Error: {base} sha256 mismatch (got {actual}, expected {EXPECTED[base]}).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            extracted[base] = data
+try:
+    with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+        extracted = {}
+        for member in zf.namelist():
+            base = os.path.basename(member)
+            if base in EXPECTED:
+                data = zf.read(member)
+                actual = hashlib.sha256(data).hexdigest()
+                if actual != EXPECTED[base]:
+                    print(
+                        f"Error: {base} sha256 mismatch (got {actual}, expected {EXPECTED[base]}).",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+                extracted[base] = data
+except zipfile.BadZipFile as exc:
+    print(f"Error: downloaded SQLite archive is not a valid zip file ({exc}).", file=sys.stderr)
+    sys.exit(1)
 
 if set(extracted) != set(EXPECTED):
     print("Error: SQLite archive missing sqlite3.c or sqlite3.h.", file=sys.stderr)

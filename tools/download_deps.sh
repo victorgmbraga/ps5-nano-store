@@ -7,15 +7,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 python3 - "$ROOT" <<'PY'
-import gzip
 import hashlib
 import io
 import json
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 root = sys.argv[1]
 sys.path.insert(0, os.path.join(root, "tools"))
@@ -23,13 +24,21 @@ from profile_config import load_profile
 
 github_token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
 MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
 
 
 class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not str(newurl).lower().startswith("https://"):
             raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None and req is not None:
+            old_host = urllib.parse.urlparse(req.full_url).netloc.lower()
+            new_host = urllib.parse.urlparse(str(newurl)).netloc.lower()
+            if old_host != new_host:
+                new_req.headers.pop("Authorization", None)
+                new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
 
 
 _HTTPS_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
@@ -86,10 +95,33 @@ def fetch(url, attempts=5):
         req = urllib.request.Request(url, headers=headers)
         try:
             with _HTTPS_OPENER.open(req, timeout=60) as resp:
-                data = resp.read()
-                if resp.headers.get("Content-Encoding", "").strip().lower() == "gzip":
-                    data = gzip.decompress(data)
-                return data
+                is_gzip = resp.headers.get("Content-Encoding", "").strip().lower() == "gzip"
+                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS) if is_gzip else None
+                chunks = []
+                total_wire = 0
+                total_out = 0
+                while True:
+                    chunk = resp.read(1 << 16)
+                    if not chunk:
+                        break
+                    total_wire += len(chunk)
+                    if total_wire > MAX_DOWNLOAD_BYTES:
+                        raise ValueError(f"Download exceeds {MAX_DOWNLOAD_BYTES} bytes limit")
+                    if decomp is not None:
+                        out = decomp.decompress(chunk, MAX_DOWNLOAD_BYTES - total_out + 1)
+                        total_out += len(out)
+                        if total_out > MAX_DOWNLOAD_BYTES or decomp.unconsumed_tail:
+                            raise ValueError(f"Decompressed download exceeds {MAX_DOWNLOAD_BYTES} bytes limit")
+                        chunks.append(out)
+                    else:
+                        chunks.append(chunk)
+                if decomp is not None:
+                    tail = decomp.flush(MAX_DOWNLOAD_BYTES - total_out + 1)
+                    total_out += len(tail)
+                    if total_out > MAX_DOWNLOAD_BYTES:
+                        raise ValueError(f"Decompressed download exceeds {MAX_DOWNLOAD_BYTES} bytes limit")
+                    chunks.append(tail)
+                return b"".join(chunks)
         except ValueError:
             raise
         except Exception as exc:
@@ -147,6 +179,22 @@ def extract_zip_member(zip_bytes, archive_member):
     return extracted
 
 
+def write_atomic(path, data, binary=False):
+    tmp = path + ".tmp"
+    mode = "wb" if binary else "w"
+    kwargs = {} if binary else {"encoding": "utf-8"}
+    try:
+        with open(tmp, mode, **kwargs) as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def download_release(repo, tag, dest, pinned_sha, asset_name, archive_member="", asset_sha256=""):
     pinned_sha = pinned_sha.lower()
     asset_sha256 = asset_sha256.lower()
@@ -155,8 +203,7 @@ def download_release(repo, tag, dest, pinned_sha, asset_name, archive_member="",
     # Offline fast path: asset + verified hash (pinned or cached sidecar).
     if os.path.isfile(dest):
         if pinned_sha and sha256_of(dest) == pinned_sha:
-            with open(sidecar, "w", encoding="utf-8") as f:
-                f.write(f"{tag} {pinned_sha}\n")
+            write_atomic(sidecar, f"{tag} {pinned_sha}\n")
             print(f"{os.path.basename(dest)} already present and verified ({tag}).")
             return
         if not pinned_sha and os.path.isfile(sidecar):
@@ -215,8 +262,7 @@ def download_release(repo, tag, dest, pinned_sha, asset_name, archive_member="",
         sys.exit(1)
 
     if not archive_member and os.path.isfile(dest) and sha256_of(dest) == download_digest:
-        with open(sidecar, "w", encoding="utf-8") as f:
-            f.write(f"{tag} {download_digest}\n")
+        write_atomic(sidecar, f"{tag} {download_digest}\n")
         print(f"{os.path.basename(dest)} already present and verified ({tag}).")
         return
 
@@ -224,7 +270,6 @@ def download_release(repo, tag, dest, pinned_sha, asset_name, archive_member="",
     print(f"Fetching release metadata for {repo}@{tag}...")
     print(f"Downloading {url} ...")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    tmp = dest + ".tmp"
     try:
         data = fetch(url)
     except Exception as exc:
@@ -251,12 +296,8 @@ def download_release(repo, tag, dest, pinned_sha, asset_name, archive_member="",
         out_data = data
         actual = actual_download
 
-    with open(tmp, "wb") as f:
-        f.write(out_data)
-
-    os.replace(tmp, dest)
-    with open(sidecar, "w", encoding="utf-8") as f:
-        f.write(f"{tag} {actual}\n")
+    write_atomic(dest, out_data, binary=True)
+    write_atomic(sidecar, f"{tag} {actual}\n")
     print(f"{os.path.basename(dest)} ready ({tag}): {dest}")
 
 

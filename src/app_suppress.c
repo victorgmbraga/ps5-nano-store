@@ -80,12 +80,34 @@ static int remove_tree_no_symlinks(const char *path, int depth) {
     return err;
 }
 
+static int normalize_root_path(const char *apps_root, char *out, size_t cap) {
+    if (!apps_root || !apps_root[0] || !out || cap < 2)
+        return -1;
+    int n = snprintf(out, cap, "%s", apps_root);
+    if (n <= 0 || (size_t)n >= cap)
+        return -1;
+    size_t len = (size_t)n;
+    while (len > 1 && out[len - 1] == '/') {
+        out[--len] = '\0';
+    }
+    return 0;
+}
+
 static int write_marker_file(const char *path) {
+    char tmp_path[336];
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp_path))
+        return -1;
+
+    (void)unlink(tmp_path);
     int flags = O_WRONLY | O_CREAT | O_EXCL;
 #ifdef O_NOFOLLOW
     flags |= O_NOFOLLOW;
 #endif
-    int fd = open(path, flags, 0644);
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    int fd = open(tmp_path, flags, 0644);
     if (fd < 0)
         return -1;
 
@@ -107,9 +129,13 @@ static int write_marker_file(const char *path) {
         }
         off += (size_t)wrote;
     }
+    if (!write_err && fsync(fd) != 0 &&
+        errno != EINVAL && errno != ENOTSUP && errno != EROFS) {
+        write_err = 1;
+    }
     int close_rc = close(fd);
-    if (write_err || close_rc != 0) {
-        (void)unlink(path);
+    if (write_err || close_rc != 0 || rename(tmp_path, path) != 0) {
+        (void)unlink(tmp_path);
         return -1;
     }
     return 0;
@@ -153,8 +179,12 @@ static int suppress_one(const char *apps_root,
     if (own_title_id && strcmp(tid, own_title_id) == 0)
         return -1;
 
+    char root_norm[288];
+    if (normalize_root_path(apps_root, root_norm, sizeof(root_norm)) != 0)
+        return -1;
+
     struct stat root_st;
-    if (lstat(apps_root, &root_st) == 0) {
+    if (lstat(root_norm, &root_st) == 0) {
         if (!S_ISDIR(root_st.st_mode))
             return -1; /* Refuse symlinked or non-directory apps_root */
     } else if (errno != ENOENT) {
@@ -162,7 +192,7 @@ static int suppress_one(const char *apps_root,
     }
 
     char path[320];
-    int n = snprintf(path, sizeof(path), "%s/%s", apps_root, tid);
+    int n = snprintf(path, sizeof(path), "%s/%s", root_norm, tid);
     if (n <= 0 || (size_t)n >= sizeof(path))
         return -1;
 
@@ -184,7 +214,7 @@ static int suppress_one(const char *apps_root,
         return -1;
     }
 
-    if (mkdir(apps_root, 0755) != 0 && errno != EEXIST)
+    if (mkdir(root_norm, 0755) != 0 && errno != EEXIST)
         return -1;
 
     return write_marker_file(path);
@@ -194,14 +224,18 @@ static int release_one(const char *apps_root, const char *tid) {
     if (!wkal_suppress_valid_title_id(tid))
         return -1;
 
+    char root_norm[288];
+    if (normalize_root_path(apps_root, root_norm, sizeof(root_norm)) != 0)
+        return -1;
+
     struct stat root_st;
-    if (lstat(apps_root, &root_st) != 0)
+    if (lstat(root_norm, &root_st) != 0)
         return errno == ENOENT ? 0 : -1;
     if (!S_ISDIR(root_st.st_mode))
         return -1;
 
     char path[320];
-    int n = snprintf(path, sizeof(path), "%s/%s", apps_root, tid);
+    int n = snprintf(path, sizeof(path), "%s/%s", root_norm, tid);
     if (n <= 0 || (size_t)n >= sizeof(path))
         return -1;
 

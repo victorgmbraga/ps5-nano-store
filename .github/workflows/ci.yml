@@ -38,6 +38,7 @@ jobs:
       - name: Run offline tests
         run: |
           for s in build_release.sh tools/*.sh; do bash -n "$s"; done
+          python3 -m py_compile tools/*.py
           node --check frontend/autoloader/app.js
           make test
 

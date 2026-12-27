@@ -22,6 +22,8 @@ function setup(file, options = {}) {
   let swaps = 0;
   let closed = 0;
   let target;
+  let nextTimerId = 1;
+  const timers = new Map();
   const sandbox = {
     URLSearchParams,
     document: { getElementById: key => nodes[key] },
@@ -32,12 +34,20 @@ function setup(file, options = {}) {
     location: {
       search: options.search || '', pathname: '/', replace: path => { target = path; },
     },
-    setTimeout: () => {},
+    setTimeout: (fn, ms) => {
+      const id = nextTimerId++;
+      if (options.trackTimers) timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: id => { timers.delete(id); },
     close: () => { closed++; },
     fetch: async (path, init) => {
       requests.push(path);
       requestOptions.push(init || {});
-      if (path.endsWith('__complete__')) return { text: async () => options.incomplete ? 'wrong' : 'test-version' };
+      if (path.endsWith('__complete__')) {
+        if (options.markerThrows) throw new Error('Load failed');
+        return { text: async () => options.incomplete ? 'wrong' : 'test-version' };
+      }
       return { ok: !options.requestFails };
     },
     applicationCache: options.noCache ? undefined : {
@@ -61,7 +71,24 @@ function setup(file, options = {}) {
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
-  return { nodes, requests, requestOptions, listeners, swaps: () => swaps, closed: () => closed, target: () => target };
+  return {
+    nodes,
+    requests,
+    requestOptions,
+    listeners,
+    timers,
+    fireTimersByDelay: delayMs => {
+      for (const [id, entry] of [...timers.entries()]) {
+        if (entry.ms === delayMs) {
+          timers.delete(id);
+          entry.fn();
+        }
+      }
+    },
+    swaps: () => swaps,
+    closed: () => closed,
+    target: () => target,
+  };
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -141,6 +168,25 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
     assert.equal(heal.closed(), 0);
   }
 
+  // Silent one-shot self-heal when __complete__ fetch rejects (corrupt offline cache).
+  {
+    const healReject = runInstaller({ markerThrows: true });
+    healReject.listeners.cached();
+    await flush();
+    assert.deepEqual(healReject.requests, ['/app/test-version/__complete__', '/clear-webkit-data']);
+    assertAction(healReject, '/clear-webkit-data');
+    assert.equal(healReject.closed(), 0);
+  }
+
+  // If AppCache was already DOWNLOADING before listeners attached, error still self-heals.
+  {
+    const lateAttach = runInstaller({ status: 2 });
+    lateAttach.listeners.error();
+    await flush();
+    assert.deepEqual(lateAttach.requests, ['/clear-webkit-data']);
+    assertAction(lateAttach, '/clear-webkit-data');
+  }
+
   // On ?retry=1, persistent corruption must NOT loop: exit cleanly and close browser.
   for (const scenario of ['download-error', 'incomplete-marker']) {
     const retry = runInstaller({
@@ -198,6 +244,51 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
   assertAction(absent, '/exit');
   assert.equal(absent.closed(), 1);
 
+  // Missed AppCache event recovery (already UPDATEREADY before listeners attached).
+  {
+    const missed = runInstaller({ status: 4, trackTimers: true });
+    assert.deepEqual(missed.requests, []);
+    missed.fireTimersByDelay(5000);
+    await flush();
+    assert.deepEqual(missed.requests, ['/app/test-version/__complete__', '/install']);
+    assert.equal(missed.swaps(), 1);
+    assert.equal(missed.closed(), 1);
+    assert.equal(missed.timers.size, 0, 'all timers must be cleared after install');
+  }
+
+  // Missed OBSOLETE status settles cleanly at 5s instead of waiting 60s.
+  {
+    const obs = runInstaller({ status: 3, trackTimers: true });
+    obs.fireTimersByDelay(5000);
+    await flush();
+    assertAction(obs, '/exit');
+    assert.equal(obs.closed(), 1);
+  }
+
+  // Stall timeout mid-download triggers one-shot self-heal; progress resets timer.
+  {
+    const stalled = runInstaller({ status: 2, trackTimers: true });
+    stalled.listeners.downloading();
+    const beforeProgress = [...stalled.timers.keys()];
+    stalled.listeners.progress();
+    const afterProgress = [...stalled.timers.keys()];
+    assert.notDeepEqual(beforeProgress, afterProgress, 'progress event must reset stall timer');
+    stalled.fireTimersByDelay(60000);
+    await flush();
+    assert.deepEqual(stalled.requests, ['/clear-webkit-data']);
+    assertAction(stalled, '/clear-webkit-data');
+  }
+
+  // Stall timeout without downloading exits cleanly instead of hanging forever.
+  {
+    const hung = runInstaller({ status: 1, trackTimers: true });
+    hung.fireTimersByDelay(60000);
+    await flush();
+    assert.deepEqual(hung.requests, ['/exit']);
+    assertAction(hung, '/exit');
+    assert.equal(hung.closed(), 1);
+  }
+
   // The pointer renders no visible loading text and redirects on a complete cache.
   const pointerHtml = fs.readFileSync('frontend/pointer/index.html', 'utf8');
   assert(!pointerHtml.includes('Loading...'), 'pointer page must not display Loading... text');
@@ -206,14 +297,20 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
     const pointer = setup('frontend/pointer/index.html', { fw: '11.00', ...options });
     await flush();
     assert.equal(pointer.target(), options.incomplete ? undefined : '/app/test-version/index.html');
-    if (options.incomplete) assert.match(pointer.nodes.status.textContent, /incomplete/);
+    if (options.incomplete) {
+      assert.match(pointer.nodes.status.textContent, /incomplete/);
+      assert.equal(pointer.nodes.status.hidden, false, 'pointer must reveal error status on incomplete cache');
+    } else {
+      assert.equal(pointer.nodes.status.hidden, true, 'pointer must keep status hidden on normal redirect');
+    }
   }
 
-  for (const options of [{ fw: '2.50' }, { fw: '14.00' }, { search: '?fw=2.50' }, { search: '?fw=abc' }]) {
+  for (const options of [{ fw: '2.50' }, { fw: '14.00' }, { search: '?fw=2.50' }, { search: '?fw=invalid' }]) {
     const unsupported = setup('frontend/pointer/index.html', options);
     await flush();
     assert.equal(unsupported.target(), undefined);
     assert.match(unsupported.nodes.status.textContent, /Unsupported/);
+    assert.equal(unsupported.nodes.status.hidden, false, 'pointer must reveal error status on unsupported firmware');
   }
 
   // Desktop preview testing via ?fw= query parameter:

@@ -27,6 +27,29 @@
   var healing = false;
   var version = '[[VERSION_PLACEHOLDER]]';
   var cacheReady = false;
+  var settleTimer = null;
+  var stallTimer = null;
+  var SETTLE_FALLBACK_MS = 5000;
+  var STALL_TIMEOUT_MS = 60000;
+
+  function clearTimers() {
+    if (typeof clearTimeout !== 'function') return;
+    if (settleTimer !== null) { clearTimeout(settleTimer); settleTimer = null; }
+    if (stallTimer !== null) { clearTimeout(stallTimer); stallTimer = null; }
+  }
+
+  function resetStallTimer() {
+    if (failed || cacheReady || typeof setTimeout !== 'function') return;
+    if (stallTimer !== null && typeof clearTimeout === 'function') {
+      clearTimeout(stallTimer);
+    }
+    stallTimer = setTimeout(function () {
+      stallTimer = null;
+      if (failed || cacheReady) return;
+      if (downloading) selfHeal();
+      else exitFailed();
+    }, STALL_TIMEOUT_MS);
+  }
 
   // Action routes require POST and this marker. A cross-origin form cannot set
   // a custom header; the server's CORS allow-list rejects the preflight.
@@ -41,10 +64,19 @@
     try { if (typeof window.close === 'function') window.close(); } catch (_) {}
   }
 
+  function queryParam(name) {
+    if (typeof location === 'undefined' || !location.search) return null;
+    if (typeof URLSearchParams === 'function') {
+      return new URLSearchParams(location.search).get(name);
+    }
+    var m = new RegExp('(?:^|[?&])' + name + '=([^&#]*)').exec(location.search.slice(1));
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; }
+  }
+
   var match = /PlayStation 5\/(\d+\.\d+)/.exec(navigator.userAgent);
-  var params = typeof location !== 'undefined' && location.search ? new URLSearchParams(location.search) : null;
-  var fwArg = params ? params.get('fw') : null;
-  var isRetry = params ? params.get('retry') === '1' : false;
+  var fwArg = queryParam('fw');
+  var isRetry = queryParam('retry') === '1';
   if (!match && fwArg) {
     match = ['PlayStation 5/' + fwArg, fwArg];
   }
@@ -53,6 +85,7 @@
   var unsupported = !!match && !hasWobkot;
 
   function exitFailed() {
+    clearTimers();
     failed = true;
     if (exited) return;
     exited = true;
@@ -65,6 +98,7 @@
   // installer re-launches with ?retry=1. Never loops on retry=1.
   function selfHeal() {
     if (failed || healing) return;
+    clearTimers();
     if (isRetry) {
       exitFailed();
       return;
@@ -80,16 +114,18 @@
 
   function install() {
     if (failed || cacheReady) return;
+    clearTimers();
     downloading = false;
     cacheReady = true;
     // Check the active cache before creating its homescreen shortcut.
     fetch('/app/' + version + '/__complete__')
       .then(function (response) {
-        if (response && response.ok === false) return '';
+        if (response.ok === false) return '';
         return response.text();
       })
+      .catch(function () { return ''; })
       .then(function (marker) {
-        if (marker.trim() !== version) {
+        if (String(marker || '').trim() !== version) {
           selfHeal();
           return null;
         }
@@ -106,22 +142,7 @@
       .catch(function () { exitFailed(); });
   }
 
-  if (unsupported) {
-    exitFailed();
-    return;
-  }
-
-  if (!cache) {
-    exitFailed();
-    return;
-  }
-
-  cache.addEventListener('downloading', function () {
-    downloading = true;
-  });
-  cache.addEventListener('cached', install);
-  cache.addEventListener('noupdate', install);
-  cache.addEventListener('updateready', function () {
+  function onUpdateReady() {
     if (failed || cacheReady) return;
     downloading = false;
     // swapCache() throws InvalidStateError unless the cache is genuinely
@@ -132,7 +153,34 @@
       try { cache.swapCache(); } catch (error) { /* already the active cache */ }
     }
     install();
+  }
+
+  if (unsupported) {
+    exitFailed();
+    return;
+  }
+
+  if (!cache) {
+    exitFailed();
+    return;
+  }
+
+  if (cache.DOWNLOADING !== undefined && cache.status === cache.DOWNLOADING) {
+    downloading = true;
+  }
+
+  cache.addEventListener('checking', resetStallTimer);
+  cache.addEventListener('downloading', function () {
+    downloading = true;
+    resetStallTimer();
   });
+  cache.addEventListener('progress', function () {
+    downloading = true;
+    resetStallTimer();
+  });
+  cache.addEventListener('cached', install);
+  cache.addEventListener('noupdate', install);
+  cache.addEventListener('updateready', onUpdateReady);
   cache.addEventListener('error', function () {
     if (failed || cacheReady) return;
     if (downloading) selfHeal();
@@ -142,6 +190,24 @@
     if (failed || cacheReady) return;
     exitFailed();
   });
+
+  // Guard against missed AppCache events (already settled before listeners
+  // attached) and silent stalls that never fire error/cached/noupdate.
+  if (typeof setTimeout === 'function') {
+    settleTimer = setTimeout(function () {
+      settleTimer = null;
+      if (failed || cacheReady || downloading) return;
+      if (cache.status === cache.UPDATEREADY) {
+        onUpdateReady();
+      } else if (cache.OBSOLETE !== undefined && cache.status === cache.OBSOLETE) {
+        exitFailed();
+      } else if ((cache.IDLE !== undefined && cache.status === cache.IDLE) ||
+                 (cache.CACHED !== undefined && cache.status === cache.CACHED)) {
+        install();
+      }
+    }, SETTLE_FALLBACK_MS);
+    resetStallTimer();
+  }
 })();
 </script>
 </body>

@@ -51,6 +51,8 @@ cp "$ROOT/src/app_suppress.c" "$WORK/app_suppress.c"
 cp "$ROOT/include/app_suppress.h" "$WORK/app_suppress.h"
 cp "$ROOT/src/browser_close.c" "$WORK/browser_close.c"
 cp "$ROOT/include/browser_close.h" "$WORK/browser_close.h"
+cp "$ROOT/src/proc_find.c" "$WORK/proc_find.c"
+cp "$ROOT/include/proc_find.h" "$WORK/proc_find.h"
 cp "$ROOT/include/wkali_profile.h" "$WORK/wkali_profile.h"
 
 # Stage all profile payloads (raw-DEFLATE compressed when smaller) and emit
@@ -177,13 +179,15 @@ inflate.o: inflate.c inflate.h
 	\$(CC) \$(CFLAGS) -c -o \$@ inflate.c
 runner_plan.o: runner_plan.c runner_plan.h inflate.h
 	\$(CC) \$(CFLAGS) -c -o \$@ runner_plan.c
-browser_close.o: browser_close.c browser_close.h
+browser_close.o: browser_close.c browser_close.h proc_find.h
 	\$(CC) \$(CFLAGS) -c -o \$@ browser_close.c
-shellcore_guard.o: shellcore_guard.c shellcore_guard.h
+proc_find.o: proc_find.c proc_find.h
+	\$(CC) \$(CFLAGS) -c -o \$@ proc_find.c
+shellcore_guard.o: shellcore_guard.c shellcore_guard.h proc_find.h
 	\$(CC) \$(CFLAGS) -c -o \$@ shellcore_guard.c
-runner.o: runner.c wkali_profile.h runner_plan.h payload_table.h app_suppress.h browser_close.h shellcore_guard.h shellui_hide.h shellui_hide_shared.h \$(PAYLOAD_ASSETS)
+runner.o: runner.c wkali_profile.h runner_plan.h payload_table.h app_suppress.h browser_close.h proc_find.h shellcore_guard.h shellui_hide.h shellui_hide_shared.h notify.h \$(PAYLOAD_ASSETS)
 	\$(CC) \$(CFLAGS) -c -o \$@ runner.c
-bootstrap.o: bootstrap.c runner.elf
+bootstrap.o: bootstrap.c proc_find.h runner.elf
 	\$(CC) \$(CFLAGS) -c -o \$@ bootstrap.c
 main.o: main.c bootstrap.elf
 	\$(CC) \$(CFLAGS) -c -o \$@ main.c
@@ -194,11 +198,11 @@ pt.o: pt.c
 notify.o: notify.c
 	\$(CC) \$(CFLAGS) -c -o \$@ notify.c
 
-runner.elf: runner.o runner_plan.o inflate.o browser_close.o shellcore_guard.o \$(EXTRA_RUNNER_OBJS) elfldr.o pt.o notify.o
+runner.elf: runner.o runner_plan.o inflate.o browser_close.o proc_find.o shellcore_guard.o \$(EXTRA_RUNNER_OBJS) elfldr.o pt.o notify.o
 	\$(CC) -o \$@ \$^ -lSceUserService \$(EXTRA_RUNNER_LIBS)
 	\$(STRIP) \$@
 
-bootstrap.elf: bootstrap.o elfldr.o pt.o notify.o
+bootstrap.elf: bootstrap.o proc_find.o elfldr.o pt.o notify.o
 	\$(CC) -o \$@ \$^
 	\$(STRIP) \$@
 

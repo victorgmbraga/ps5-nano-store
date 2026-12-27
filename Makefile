@@ -14,7 +14,7 @@ LIBS := $(TARGET)/lib/libmicrohttpd.a -L$(TARGET)/lib -lpthread \
 # The shared installer helper follows symlinks while clearing WebKit data;
 # use the hardened product-specific cleaner instead.
 COMMON_SRCS := $(filter-out $(INSTALLER_COMMON)/webkit_cleaner.c,$(INSTALLER_COMMON_SRCS))
-SRCS := src/main.c src/http_server.c src/http_policy.c src/webkit_cleaner.c src/browser_close.c src/app_suppress.c $(COMMON_SRCS)
+SRCS := src/main.c src/http_server.c src/http_policy.c src/webkit_cleaner.c src/browser_close.c src/proc_find.c src/app_suppress.c $(COMMON_SRCS)
 ELF := installer.elf
 STORE_ELF := store.elf
 
@@ -122,7 +122,7 @@ $(PAYLOAD_BINS): $(PAYLOAD_DEPS_STAMP)
 	@test -s $@ || ./tools/download_deps.sh
 	@test -s $@
 
-$(PAYLOAD_LAUNCHER): $(PAYLOAD_BINS) $(PROFILE_HEADER) $(INSTALLER_COMMON)/inflate.c $(INSTALLER_COMMON)/inflate.h launcher/bootstrap.c launcher/runner.c launcher/runner_plan.c include/runner_plan.h launcher/shellcore_guard.c include/shellcore_guard.h launcher/shellui_hide.c launcher/shellui_hide_hooks.c launcher/shellui_hide_boot.S launcher/shellui_hide.ld include/shellui_hide.h include/shellui_hide_shared.h src/app_suppress.c include/app_suppress.h src/browser_close.c include/browser_close.h tools/build_launcher.sh $(wildcard third_party/ps5-elfldr/*.c third_party/ps5-elfldr/*.h)
+$(PAYLOAD_LAUNCHER): $(PAYLOAD_BINS) $(PROFILE_HEADER) $(INSTALLER_COMMON)/inflate.c $(INSTALLER_COMMON)/inflate.h launcher/bootstrap.c launcher/runner.c launcher/runner_plan.c include/runner_plan.h launcher/shellcore_guard.c include/shellcore_guard.h launcher/shellui_hide.c launcher/shellui_hide_hooks.c launcher/shellui_hide_boot.S launcher/shellui_hide.ld include/shellui_hide.h include/shellui_hide_shared.h src/app_suppress.c include/app_suppress.h src/browser_close.c include/browser_close.h src/proc_find.c include/proc_find.h tools/build_launcher.sh $(wildcard third_party/ps5-elfldr/*.c third_party/ps5-elfldr/*.h)
 	./tools/build_launcher.sh
 
 # Homescreen page: the profile's payload is embedded in the one-shot launcher,
@@ -155,7 +155,7 @@ $(SQLITE_H): $(SQLITE_C)
 $(SQLITE_OBJ): $(SQLITE_C) $(SQLITE_H)
 	@mkdir -p $(dir $@)
 	$(CC) -Os -ffunction-sections -fdata-sections -I$(SQLITE_DIR) \
-	    -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION=1 -DSQLITE_ENABLE_JSON1=1 \
+	    -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION=1 -DSQLITE_ENABLE_JSON1=1 \
 	    -c $(SQLITE_C) -o $@
 
 $(ELF): registry icons $(EXTRA_ELF_OBJS) $(SRCS) $(wildcard include/*.h) $(wildcard src/*.h) $(INSTALLER_COMMON_HEADERS)
@@ -189,6 +189,7 @@ STORE_SRCS := \
 	store/ps5_exec.c \
 	store/zip_extract.c \
 	src/browser_close.c \
+	src/proc_find.c \
 	src/home_placement.c \
 	launcher/shellui_hide.c \
 	$(INSTALLER_COMMON)/inflate.c \
@@ -258,7 +259,7 @@ $(STORE_FS_H): $(STORE_CA_H)
 store: $(STORE_ELF)
 manager: store
 
-$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/browser_close.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
+$(STORE_ELF): version-header $(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H) $(STORE_STUB_BIN) $(SQLITE_OBJ) $(STORE_SRCS) $(wildcard store/*.h) include/browser_close.h include/proc_find.h include/home_placement.h include/shellui_hide.h include/shellui_hide_shared.h
 	$(CC) $(STORE_CFLAGS) $(STORE_LDFLAGS) -o $@ $(STORE_SRCS) $(SQLITE_OBJ) $(STORE_LIBS)
 	$(STRIP) $@
 

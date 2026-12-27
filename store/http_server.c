@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -76,6 +77,14 @@ typedef struct {
     ManagerProfile items[MANAGER_MAX_PROFILES];
     size_t count;
 } BatchArgs;
+
+static int host_allowed(const char *host) {
+    if (!host || host[0] == '\0') return 0;
+    char h1[64], h2[64];
+    snprintf(h1, sizeof(h1), "127.0.0.1:%d", MANAGER_PORT);
+    snprintf(h2, sizeof(h2), "localhost:%d", MANAGER_PORT);
+    return strcasecmp(host, h1) == 0 || strcasecmp(host, h2) == 0;
+}
 
 static int origin_allowed(const char *origin) {
     if (!origin || origin[0] == '\0') return 1;
@@ -167,7 +176,7 @@ static void sb_appendf(StrBuf *sb, const char *fmt, ...) {
 }
 
 static void sb_append_jstr(StrBuf *sb, const char *s) {
-    char esc[512];
+    char esc[1600];
     manager_json_escape(s ? s : "", esc, sizeof(esc));
     sb_appendf(sb, "\"%s\"", esc);
 }
@@ -186,6 +195,7 @@ static enum MHD_Result queue_json(struct MHD_Connection *conn,
         return MHD_NO;
     }
     MHD_add_response_header(resp, "Content-Type", "application/json; charset=utf-8");
+    MHD_add_response_header(resp, "X-Content-Type-Options", "nosniff");
     MHD_add_response_header(resp, "Cache-Control", "no-store");
     add_cors(resp, origin);
     enum MHD_Result ret = MHD_queue_response(conn, (unsigned int)status, resp);
@@ -248,13 +258,20 @@ static void *refresh_worker(void *arg) {
 
     char jb_err[192] = "";
     char loader_err[192] = "";
-    int jb_ok = (fetch_and_parse_manifest(MANAGER_JB_MANIFEST_URL,
+    int jb_ok = 0;
+    int loader_ok = 0;
+
+    if (atomic_load(&g_manager_keep_running)) {
+        jb_ok = (fetch_and_parse_manifest(MANAGER_JB_MANIFEST_URL,
                                           MANAGER_JB_ALLOWED_URL_PREFIX,
                                           jb_m, jb_err, sizeof(jb_err)) == 0);
-    int loader_ok = (fetch_and_parse_manifest(MANAGER_CATALOG_MANIFEST_URL,
+    }
+    if (atomic_load(&g_manager_keep_running)) {
+        loader_ok = (fetch_and_parse_manifest(MANAGER_CATALOG_MANIFEST_URL,
                                               MANAGER_ALLOWED_URL_PREFIX,
                                               loader_m, loader_err, sizeof(loader_err)) == 0);
-    if (!loader_ok) {
+    }
+    if (!loader_ok && atomic_load(&g_manager_keep_running)) {
         char fallback_err[192] = "";
         loader_ok = (fetch_and_parse_manifest(MANAGER_MANIFEST_URL,
                                               MANAGER_ALLOWED_URL_PREFIX,
@@ -264,12 +281,24 @@ static void *refresh_worker(void *arg) {
         }
     }
 
-    /* Best-effort fetch of dynamic catalog icons.json so newly added catalog
-     * apps display crisp icons without requiring a Nano Store binary update. */
+    if (!atomic_load(&g_manager_keep_running)) {
+        free(jb_m);
+        free(loader_m);
+        free(merged);
+        pthread_mutex_lock(&g_lock);
+        g_manifest_loading = 0;
+        pthread_mutex_unlock(&g_lock);
+        worker_done();
+        return NULL;
+    }
+
+    /* Best-effort fetch of dynamic catalog icons.json only when Store catalog
+     * succeeded (avoids adding another 10-30s timeout while offline). */
     char *icons_raw = NULL;
     size_t icons_len = 0;
     char icons_err[128] = "";
-    if (manager_https_get_memory(MANAGER_CATALOG_ICONS_URL, MANAGER_MAX_ICONS_SIZE,
+    if (loader_ok &&
+        manager_https_get_memory(MANAGER_CATALOG_ICONS_URL, MANAGER_MAX_ICONS_SIZE,
                                  &icons_raw, &icons_len, icons_err, sizeof(icons_err)) == 0) {
         /* Trim leading and trailing whitespace before JSON object sanity check. */
         size_t lead = 0;
@@ -384,11 +413,15 @@ int manager_http_wait_idle(unsigned int timeout_ms) {
     }
 }
 
-void manager_http_start_refresh(void) {
+int manager_http_start_refresh(void) {
     pthread_mutex_lock(&g_lock);
-    if (!atomic_load(&g_manager_keep_running) || g_manifest_loading || g_job.running) {
+    if (!atomic_load(&g_manager_keep_running) || g_job.running) {
         pthread_mutex_unlock(&g_lock);
-        return;
+        return -2;
+    }
+    if (g_manifest_loading) {
+        pthread_mutex_unlock(&g_lock);
+        return 1;
     }
     g_manifest_loading = 1;
     g_active_workers++;
@@ -401,7 +434,9 @@ void manager_http_start_refresh(void) {
         if (g_active_workers > 0) g_active_workers--;
         snprintf(g_manifest_error, sizeof(g_manifest_error), "Unable to start refresh thread");
         pthread_mutex_unlock(&g_lock);
+        return -1;
     }
+    return 0;
 }
 
 /* ── Async batch install / update worker ───────────────────── */
@@ -504,19 +539,61 @@ static void *batch_worker(void *arg) {
                 installer_notify("[%zu/%zu] Installing %s...", i + 1, args->count, p->app_name);
 
                 const char *tname = p->thread_name[0] ? p->thread_name : "wkal.elf";
-                if (manager_run_installer_elf(tmp_file, tname, 180u, err, sizeof(err)) == 0) {
+                int is_nano_jb = (strcmp(p->title_id, "WKKS00001") == 0);
+                unsigned int run_timeout = is_nano_jb ? 360u : 180u;
+                InstalledApp store_before;
+                memset(&store_before, 0, sizeof(store_before));
+                if (is_nano_jb) {
+                    (void)manager_scan_installed(MANAGER_APPS_ROOT, "WKMG00001", &store_before);
+                }
+
+                int run_rc = manager_run_installer_elf(tmp_file, tname, run_timeout, err, sizeof(err));
+                if (run_rc >= 0) {
                     char param_path[320];
                     struct stat st;
                     snprintf(param_path, sizeof(param_path), "%s/%s/sce_sys/param.json",
                              MANAGER_APPS_ROOT, p->title_id);
-                    if (stat(param_path, &st) == 0) {
+                    if (stat(param_path, &st) == 0 && S_ISREG(st.st_mode)) {
                         const char *target_ver = p->version[0] ? p->version : args->version;
-                        (void)manager_write_meta(MANAGER_APPS_ROOT, p, target_ver);
-                        item_ok = 1;
-                        shortcuts_ok++;
-                        if (strcmp(p->id, "nano-store") == 0 ||
-                            strcmp(p->title_id, "WKMG00001") == 0) {
-                            self_updated = 1;
+                        int verified = 1;
+                        if (run_rc == 1) {
+                            /* ECHILD fallback: exit code unavailable, so confirm the
+                             * installer actually wrote the expected version/profile. */
+                            InstalledApp post;
+                            memset(&post, 0, sizeof(post));
+                            if (manager_scan_installed(MANAGER_APPS_ROOT, p->title_id, &post) != 0 ||
+                                !post.installed || post.legacy ||
+                                strcmp(post.profile_id, p->id) != 0 ||
+                                (target_ver[0] && strcmp(post.version, target_ver) != 0)) {
+                                verified = 0;
+                                snprintf(err, sizeof(err),
+                                         "Installer exited without confirming v%s", target_ver);
+                            }
+                        }
+                        if (verified) {
+                            if (manager_write_meta(MANAGER_APPS_ROOT, p, target_ver) != 0) {
+                                snprintf(err, sizeof(err), "Failed to save install metadata");
+                            } else {
+                                item_ok = 1;
+                                shortcuts_ok++;
+                                if (strcmp(p->id, "nano-store") == 0 ||
+                                    strcmp(p->title_id, "WKMG00001") == 0) {
+                                    self_updated = 1;
+                                } else if (is_nano_jb) {
+                                    /* Nano JB bundles the Nano Store companion installer;
+                                     * if it updated WKMG00001 on disk, stop this older
+                                     * daemon so the next launch loads the new Store. */
+                                    InstalledApp store_after;
+                                    memset(&store_after, 0, sizeof(store_after));
+                                    if (manager_scan_installed(MANAGER_APPS_ROOT, "WKMG00001",
+                                                               &store_after) == 0 &&
+                                        store_after.installed && !store_after.legacy &&
+                                        (strcmp(store_after.version, store_before.version) != 0 ||
+                                         strcmp(store_after.version, WKAL_FULL_VERSION) != 0)) {
+                                        self_updated = 1;
+                                    }
+                                }
+                            }
                         }
                     } else {
                         snprintf(err, sizeof(err), "App directory missing after install");
@@ -641,6 +718,11 @@ static int start_batch_job(const char *action,
         snprintf(err_buf, err_cap, "Another operation is already running");
         return -1;
     }
+    if (g_manifest_loading) {
+        pthread_mutex_unlock(&g_lock);
+        snprintf(err_buf, err_cap, "Catalog refresh is in progress");
+        return -1;
+    }
     if (manager_validate_install_selection(&g_manifest, ids, count, err_buf, err_cap) != 0) {
         pthread_mutex_unlock(&g_lock);
         return -1;
@@ -729,6 +811,7 @@ static char *build_status_json(void) {
     size_t installed_total = 0;
     size_t updates_total = 0;
     char counted_tids[MANAGER_MAX_PROFILES][16];
+    ManagerProfileKind counted_kinds[MANAGER_MAX_PROFILES];
     size_t counted_n = 0;
 
     if (m_loaded) {
@@ -743,12 +826,13 @@ static char *build_status_json(void) {
 
             int already_counted = 0;
             for (size_t k = 0; k < counted_n; k++) {
-                if (strcmp(counted_tids[k], p->title_id) == 0) {
+                if (counted_kinds[k] == p->kind && strcmp(counted_tids[k], p->title_id) == 0) {
                     already_counted = 1;
                     break;
                 }
             }
             if (!already_counted && inst.installed) {
+                counted_kinds[counted_n] = p->kind;
                 snprintf(counted_tids[counted_n++], 16, "%s", p->title_id);
                 installed_total++;
                 if (matched && manager_profile_needs_update(m_copy, matched, &inst)) {
@@ -811,6 +895,8 @@ static char *build_status_json(void) {
             sb_append_jstr(&sb, inst->app_name);
             sb_appendf(&sb, ",\"version\":");
             sb_append_jstr(&sb, inst->version);
+            sb_appendf(&sb, ",\"kind\":");
+            sb_append_jstr(&sb, inst->kind == MANAGER_KIND_HOMEBREW_ZIP ? "homebrew_zip" : "shortcut");
             sb_appendf(&sb, ",\"legacy\":%s}", inst->legacy ? "true" : "false");
         }
         free(local_items);
@@ -885,8 +971,13 @@ enum MHD_Result manager_http_on_request(void *cls,
     (void)cls;
     (void)version;
 
+    const char *host = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host");
     const char *origin = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Origin");
     const char *marker = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "X-WKALI-Request");
+
+    if (!host_allowed(host)) {
+        return queue_error_json(conn, MHD_HTTP_FORBIDDEN, NULL, "Forbidden host");
+    }
 
     if (strcmp(method, "OPTIONS") == 0) {
         if (!origin_allowed(origin)) {
@@ -946,6 +1037,7 @@ enum MHD_Result manager_http_on_request(void *cls,
             assets_index_html_size, (void *)assets_index_html, MHD_RESPMEM_PERSISTENT);
         if (!resp) return MHD_NO;
         MHD_add_response_header(resp, "Content-Type", "text/html; charset=utf-8");
+        MHD_add_response_header(resp, "X-Content-Type-Options", "nosniff");
         MHD_add_response_header(resp, "Cache-Control", "no-store");
         enum MHD_Result ret = MHD_queue_response(conn, MHD_HTTP_OK, resp);
         MHD_destroy_response(resp);
@@ -988,19 +1080,15 @@ enum MHD_Result manager_http_on_request(void *cls,
         }
 
         if (strcmp(url, "/api/refresh") == 0) {
-            pthread_mutex_lock(&g_lock);
-            int shutting_down = !atomic_load(&g_manager_keep_running);
-            int busy = g_job.running;
-            pthread_mutex_unlock(&g_lock);
-            if (shutting_down) {
+            int rrc = manager_http_start_refresh();
+            if (rrc == -2) {
                 return queue_error_json(conn, MHD_HTTP_CONFLICT, origin,
-                                        "Store is shutting down");
+                                        "Cannot refresh while an operation is running or shutting down");
             }
-            if (busy) {
-                return queue_error_json(conn, MHD_HTTP_CONFLICT, origin,
-                                        "Cannot refresh while an operation is running");
+            if (rrc < 0) {
+                return queue_error_json(conn, MHD_HTTP_INTERNAL_SERVER_ERROR, origin,
+                                        "Unable to start refresh worker");
             }
-            manager_http_start_refresh();
             return queue_json(conn, MHD_HTTP_ACCEPTED, origin, "{\"ok\":true}", 0);
         }
 

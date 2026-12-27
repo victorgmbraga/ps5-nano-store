@@ -41,7 +41,7 @@ function loadRunner(options = {}) {
       if (pendingTimers[id - 1]) pendingTimers[id - 1].cleared = true;
     },
     close: () => { closeCalls++; },
-    WKAL_DISABLE_AUTORUN: true,
+    WKAL_DISABLE_AUTORUN: !options.autorun,
     WKAL_PAGE: options.page || { appName: 'kstuff-ng', payloadName: 'kstuff-ng', version: '0.9.1-test' },
     wobkot: options.noWobkot ? undefined : {
       initialize: async () => {
@@ -51,7 +51,10 @@ function loadRunner(options = {}) {
           chain: {
             syscall: async (nr) => {
               assert.equal(nr, 24, 'expected SYS_getuid (24)');
-              return { low: options.jailbroken ? 0 : 1000, hi: 0 };
+              return {
+                low: options.uidLow !== undefined ? options.uidLow : (options.jailbroken ? 0 : 1000),
+                hi: options.uidHi !== undefined ? options.uidHi : 0,
+              };
             },
           },
         };
@@ -184,6 +187,24 @@ function loadRunner(options = {}) {
     assert.equal(env.counts().redirectedTo, null);
     assert.equal(env.counts().relapseCalls, 1);
     assert.equal(aborted, 1, 'Timed-out Web UI probe must abort its pending fetch');
+  }
+
+  // Flow H: Autorun failure closes the blank browser instead of leaving it stuck.
+  {
+    const env = loadRunner({ autorun: true, relapseFails: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(env.counts().relapseCalls, 1);
+    assert.equal(env.counts().closeCalls, 1, 'Autorun catch must close browser on unhandled failure');
+  }
+
+  // Flow I: Concurrent calls are single-flight and non-zero uid.hi is NOT treated as uid 0.
+  {
+    const env = loadRunner({ uidLow: 0, uidHi: 1 });
+    const [r1, r2] = await Promise.all([env.run(), env.run()]);
+    assert.equal(r1.skipped, false, 'non-zero uid.hi must not be mistaken for root uid 0');
+    assert.equal(r2.skipped, false);
+    assert.equal(env.counts().initCalls, 1, 'Concurrent runAutoloader calls must be single-flight');
+    assert.equal(env.counts().relapseCalls, 1, 'Relapse must execute only once');
   }
 
   // Modular AppCache build architecture:

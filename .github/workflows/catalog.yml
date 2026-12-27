@@ -157,10 +157,21 @@ jobs:
           catalog_exists="false"
           if gh release view catalog >/dev/null 2>&1; then
             catalog_exists="true"
-            if gh release download catalog -p manifest.json -O existing_manifest.json 2>/dev/null; then
-              existing_arg=(--existing-manifest existing_manifest.json)
+            downloaded="false"
+            for attempt in 1 2 3; do
+              if gh release download catalog -p manifest.json -O existing_manifest.json --clobber; then
+                downloaded="true"
+                break
+              fi
+              echo "Warning: manifest.json download failed (attempt $attempt/3); retrying..." >&2
+              sleep $((attempt * 2))
+            done
+            if [[ "$downloaded" != "true" ]] || [[ ! -s existing_manifest.json ]]; then
+              echo "Error: catalog release exists but failed to download existing manifest.json; aborting to prevent wiping catalog." >&2
+              exit 1
             fi
-          elif gh release download -p manifest.json -O existing_manifest.json 2>/dev/null; then
+            existing_arg=(--existing-manifest existing_manifest.json)
+          elif gh release download -p manifest.json -O existing_manifest.json --clobber 2>/dev/null; then
             existing_arg=(--existing-manifest existing_manifest.json)
           fi
 
@@ -182,14 +193,14 @@ jobs:
             --sha "$SHA" \
             --output catalog_body.md
 
-          upload_files=(
-            catalog-assets/manifest.json
-            catalog-assets/icons.json
-          )
+          # Upload binaries and icons FIRST so manifest.json never references
+          # missing or stale ELFs during upload or after a partial failure.
+          asset_files=()
           while IFS= read -r elf; do
             [[ -n "$elf" ]] || continue
-            upload_files+=("catalog-assets/$elf")
+            asset_files+=("catalog-assets/$elf")
           done < catalog-assets/built.txt
+          asset_files+=("catalog-assets/icons.json")
 
           if [[ "$catalog_exists" == "false" ]]; then
             gh release create catalog \
@@ -197,9 +208,10 @@ jobs:
               --title "PS5 Nano Store App Catalog" \
               --notes-file catalog_body.md \
               --latest=false \
-              "${upload_files[@]}"
+              "${asset_files[@]}" catalog-assets/manifest.json
           else
-            gh release upload catalog --clobber "${upload_files[@]}"
+            gh release upload catalog --clobber "${asset_files[@]}"
+            gh release upload catalog --clobber catalog-assets/manifest.json
             gh release edit catalog \
               --title "PS5 Nano Store App Catalog" \
               --notes-file catalog_body.md \

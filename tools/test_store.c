@@ -354,6 +354,28 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
     snprintf(trailing_json, sizeof(trailing_json), "%s trailing", VALID_JB_MANIFEST);
     assert(manager_manifest_parse(trailing_json, strlen(trailing_json), MANAGER_JB_ALLOWED_URL_PREFIX,
                                   &bad, err, sizeof(err)) != 0);
+
+    /* Control characters (\n / \r / \t) in manifest strings must be rejected */
+    const char *bad_ctrl =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\\nrepo=evil/repo\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_ctrl, strlen(bad_ctrl), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* Invalid top-level repo rejected */
+    const char *bad_repo =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"repo\":\"bad repo\\n\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_repo, strlen(bad_repo), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
 }
 
 static void test_request_parsers(void) {
@@ -401,6 +423,11 @@ static void test_request_parsers(void) {
     char tiny6[6];
     elen = manager_json_escape("abc\xc3\xb6", tiny6, sizeof(tiny6));
     assert(elen == 5 && strcmp(tiny6, "abc\xc3\xb6") == 0);
+
+    /* Invalid/truncated UTF-8 bytes must be replaced with '?' so JSON stays valid UTF-8 */
+    char sanitized[32];
+    elen = manager_json_escape("ok\xFF\xC3x", sanitized, sizeof(sanitized));
+    assert(strcmp(sanitized, "ok??x") == 0 && elen == 5);
 }
 
 static void test_installed_scan_and_planning(const char *tmpdir, const ManagerManifest *m) {
@@ -586,12 +613,12 @@ static void test_dns_fallback(void) {
     a.s_addr = ip;
     assert(strcmp(inet_ntoa(a), "140.82.121.4") == 0);
 
-    /* Wrong TXID rejected */
-    assert(manager_dns_parse_a_response(resp, sizeof(resp), 0x5678, &ip) != 0);
+    /* Wrong TXID returns -2 (retryable stray packet), NXDOMAIN returns -1 (definitive error) */
+    assert(manager_dns_parse_a_response(resp, sizeof(resp), 0x5678, &ip) == -2);
 
-    /* NXDOMAIN (RCODE=3) rejected */
+    /* NXDOMAIN (RCODE=3) rejected with -1 */
     resp[3] = 0x83;
-    assert(manager_dns_parse_a_response(resp, sizeof(resp), 0x1234, &ip) != 0);
+    assert(manager_dns_parse_a_response(resp, sizeof(resp), 0x1234, &ip) == -1);
     resp[3] = 0x80;
 
     /* Truncated answer rejected */
@@ -867,6 +894,38 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     /* Stale audio file from v1.000.124 must no longer exist after atomic directory swap */
     snprintf(check_file, sizeof(check_file), "%s/PPSA99000/assets/audio/index.txt", hb_root);
     assert(stat(check_file, &st) != 0);
+
+    /* Symlinked base path (simulating PS5 /data -> /user/data) MUST succeed! */
+    {
+        char real_data[256], data_link[256], sym_hb_root[300];
+        snprintf(real_data, sizeof(real_data), "%s/user_data", tmpdir);
+        snprintf(data_link, sizeof(data_link), "%s/data_symlink", tmpdir);
+        assert(mkdir(real_data, 0755) == 0);
+        assert(symlink(real_data, data_link) == 0);
+        snprintf(sym_hb_root, sizeof(sym_hb_root), "%s/homebrew", data_link);
+        snprintf(zip_path, sizeof(zip_path), "%s/valid_ppsa99000.zip", tmpdir);
+        assert(manager_zip_install_homebrew(zip_path, sym_hb_root, ps, "1.000.124", err, sizeof(err)) == 0);
+        snprintf(check_file, sizeof(check_file), "%s/PPSA99000/eboot.bin", sym_hb_root);
+        assert(stat(check_file, &st) == 0 && S_ISREG(st.st_mode));
+    }
+
+    /* Newline injection in manager_write_meta must be rejected */
+    {
+        ManagerProfile bad_prof = m.profiles[0];
+        snprintf(bad_prof.app_name, sizeof(bad_prof.app_name), "FTP\nrepo=evil/repo");
+        assert(manager_write_meta(apps_root, &bad_prof, "1.0") != 0);
+    }
+
+    /* Kind-aware variant matching: shortcut InstalledApp must NOT match homebrew_zip profile */
+    {
+        InstalledApp wrong_kind;
+        memset(&wrong_kind, 0, sizeof(wrong_kind));
+        wrong_kind.installed = 1;
+        wrong_kind.kind = MANAGER_KIND_SHORTCUT;
+        snprintf(wrong_kind.title_id, sizeof(wrong_kind.title_id), "PPSA99000");
+        snprintf(wrong_kind.profile_id, sizeof(wrong_kind.profile_id), "prosperostore");
+        assert(manager_match_installed_variant(&m, &wrong_kind) == NULL);
+    }
 
     /* Dynamic offline scan must find all managed shortcuts (including newer/future apps)
      * and homebrew packages, while ignoring unrelated retail PS5 games. */

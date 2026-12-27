@@ -75,8 +75,20 @@ jobs:
             fi
 
             existing_arg=()
-            if gh release view catalog >/dev/null 2>&1 && \
-               gh release download catalog -p manifest.json -O existing_catalog_manifest.json 2>/dev/null; then
+            if gh release view catalog >/dev/null 2>&1; then
+              downloaded="false"
+              for attempt in 1 2 3; do
+                if gh release download catalog -p manifest.json -O existing_catalog_manifest.json --clobber; then
+                  downloaded="true"
+                  break
+                fi
+                echo "Warning: catalog manifest.json download failed (attempt $attempt/3); retrying..." >&2
+                sleep $((attempt * 2))
+              done
+              if [[ "$downloaded" != "true" ]] || [[ ! -s existing_catalog_manifest.json ]]; then
+                echo "Error: catalog release exists but failed to download existing manifest.json; aborting." >&2
+                exit 1
+              fi
               existing_arg=(--existing-manifest existing_catalog_manifest.json)
             fi
 
@@ -401,16 +413,14 @@ jobs:
               --sha "$SHA" \
               --output catalog_body.md
 
-            cat_files=(
-              release-assets/manifest.json
-              release-assets/icons.json
-            )
+            cat_asset_files=()
             if [[ -s release-assets/catalog.tsv ]]; then
               while IFS=$'\t' read -r _p _n _t _v elf; do
                 [[ -n "$elf" ]] || continue
-                cat_files+=("release-assets/$elf")
+                cat_asset_files+=("release-assets/$elf")
               done < release-assets/catalog.tsv
             fi
+            cat_asset_files+=("release-assets/icons.json")
 
             if ! gh release view catalog >/dev/null 2>&1; then
               gh release create catalog \
@@ -418,9 +428,10 @@ jobs:
                 --title "PS5 Nano Store App Catalog" \
                 --notes-file catalog_body.md \
                 --latest=false \
-                "${cat_files[@]}"
+                "${cat_asset_files[@]}" release-assets/manifest.json
             else
-              gh release upload catalog --clobber "${cat_files[@]}"
+              gh release upload catalog --clobber "${cat_asset_files[@]}"
+              gh release upload catalog --clobber release-assets/manifest.json
               gh release edit catalog \
                 --title "PS5 Nano Store App Catalog" \
                 --notes-file catalog_body.md \

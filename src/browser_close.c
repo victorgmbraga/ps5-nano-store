@@ -7,6 +7,7 @@
  * browser cleanly (same mechanism used by ps5-unified-autoloader / etaHEN).
  */
 
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,9 +30,11 @@ extern int sceUserServiceGetInitialUser(int *userId);
 #endif
 
 #include "browser_close.h"
+#include "proc_find.h"
 
 #define WKAL_BROWSER_PROCESS "SceNKWebProcess"
-#define WKAL_SHELL_UI_UTIL_PRX "/system_ex/common_ex/lib/libSceShellUIUtil.sprx"
+#define WKAL_SHELL_UI_UTIL_PRX_EX "/system_ex/common_ex/lib/libSceShellUIUtil.sprx"
+#define WKAL_SHELL_UI_UTIL_PRX_SYS "/system/common/lib/libSceShellUIUtil.sprx"
 #define WKAL_HOME_URI "pshomeui:navigateToHome?bootCondition=psButton"
 
 typedef struct {
@@ -43,25 +46,10 @@ typedef int (*shell_ui_init_fn)(void);
 typedef int (*shell_ui_launch_uri_fn)(const char *, SceShellUIUtilLaunchByUriParam *);
 
 int wkal_browser_is_running(void) {
-    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t buf_size = 0;
-
-    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
-        return 0;
-
-    /* Leave headroom in case processes spawn between the two sysctl calls. */
-    size_t extra = buf_size / 4u + 4096u;
-    if (buf_size <= SIZE_MAX - extra)
-        buf_size += extra;
-
-    uint8_t *buf = malloc(buf_size);
+    uint8_t *buf = wkal_sysctl_procs(&buf_size);
     if (!buf)
-        return 0;
-
-    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) != 0) {
-        free(buf);
-        return 0;
-    }
+        return -1;
 
     int running = 0;
     uint8_t *ptr = buf;
@@ -85,13 +73,22 @@ int wkal_browser_is_running(void) {
 }
 
 int wkal_close_browser(void) {
-    if (!wkal_browser_is_running())
+    if (wkal_browser_is_running() == 0)
         return 0;
 
     int user_prio = 256;
     (void)sceUserServiceInitialize(&user_prio);
 
-    int mod = sceKernelLoadStartModule(WKAL_SHELL_UI_UTIL_PRX, 0, NULL, 0, NULL, NULL);
+    static const char *const k_prx_paths[] = {
+        WKAL_SHELL_UI_UTIL_PRX_EX,
+        WKAL_SHELL_UI_UTIL_PRX_SYS,
+    };
+    int mod = -1;
+    for (size_t i = 0; i < sizeof(k_prx_paths) / sizeof(k_prx_paths[0]); i++) {
+        mod = sceKernelLoadStartModule(k_prx_paths[i], 0, NULL, 0, NULL, NULL);
+        if (mod >= 0)
+            break;
+    }
     if (mod < 0)
         return -1;
 
@@ -109,11 +106,14 @@ int wkal_close_browser(void) {
 
     (void)p_init();
 
-    if (sceUserServiceGetForegroundUser((int *)&param.userId) != 0 ||
-        param.userId == 0 || param.userId == (uint32_t)-1) {
-        param.userId = 0;
-        (void)sceUserServiceGetInitialUser((int *)&param.userId);
+    int uid = 0;
+    if (sceUserServiceGetForegroundUser(&uid) != 0 || uid == 0 || uid == -1) {
+        uid = 0;
+        if (sceUserServiceGetInitialUser(&uid) != 0 || uid == 0 || uid == -1) {
+            uid = 0;
+        }
     }
+    param.userId = (uint32_t)uid;
 
     return p_launch(WKAL_HOME_URI, &param) == 0 ? 0 : -1;
 }
@@ -121,7 +121,7 @@ int wkal_close_browser(void) {
 int wkal_wait_browser_closed(unsigned int timeout_ms) {
     unsigned int elapsed = 0;
 
-    while (wkal_browser_is_running()) {
+    while (wkal_browser_is_running() != 0) {
         if (elapsed >= timeout_ms)
             return 0;
         unsigned int step = timeout_ms - elapsed;

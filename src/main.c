@@ -20,11 +20,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/syscall.h>
-#include <sys/sysctl.h>
 #include <unistd.h>
 
 #include "wkali.h"
 #include "browser_close.h"
+#include "proc_find.h"
 #include "http_server.h"
 #include "ps5_launcher.h"
 #include "simulate_corrupt.h"
@@ -45,52 +45,65 @@ static void init_loopback_addr(void) {
 #endif
 }
 
-static pid_t find_pid(const char *name) {
-    int mib[4] = {1, 14, 8, 0};
-    pid_t mypid = getpid();
-    pid_t pid = -1;
-    size_t buf_size;
-    uint8_t *buf;
+#define WKALI_IDLE_TIMEOUT_MS       (120LL * 1000LL)
+#define WKALI_BROWSER_GONE_GRACE_MS (15LL * 1000LL)
+#define WKALI_TERM_WAIT_TICKS       50 /* 5.0 s at 100 ms ticks */
+#define WKALI_MAX_KILL_ROUNDS       8
 
-    if (sysctl(mib, 4, 0, &buf_size, 0, 0) || buf_size == 0) {
-        installer_log("[WKALI] sysctl failed\n");
-        return -1;
-    }
+static volatile sig_atomic_t sigterm_received = 0;
 
-    if (!(buf = malloc(buf_size))) {
-        installer_log("[WKALI] malloc failed\n");
-        return -1;
-    }
+static void on_sigterm(int sig) {
+    (void)sig;
+    sigterm_received = 1;
+}
 
-    if (sysctl(mib, 4, buf, &buf_size, 0, 0)) {
-        installer_log("[WKALI] sysctl failed\n");
-        free(buf);
-        return -1;
-    }
-
-    /* KERN_PROC_ALL scan — raw offsets into FreeBSD 12's struct kinfo_proc
-     * as exposed by the PS5 kernel: ki_pid at offset 72, ki_tdname at 447
-     * (matches the layout used by the ps5-payload-dev SDK's klib). These
-     * are ABI-specific; re-check if the kernel struct ever changes. */
-    uint8_t *end = buf + buf_size;
-    for (uint8_t *ptr = buf; (size_t)(end - ptr) >= 467u;) {
-        int ki_structsize = 0;
-        memcpy(&ki_structsize, ptr, sizeof(ki_structsize));
-        if (ki_structsize < 467 || (size_t)ki_structsize > (size_t)(end - ptr)) {
-            break;
+static int stop_previous_instances(const char *name) {
+    for (int round = 0; round < WKALI_MAX_KILL_ROUNDS; round++) {
+        pid_t pid = wkal_find_pid(name);
+        if (pid == 0)
+            return 0;
+        if (pid < 0) {
+            installer_log("[WKALI] wkal_find_pid(%s) failed\n", name);
+            return -1;
         }
-        pid_t ki_pid = 0;
-        memcpy(&ki_pid, ptr + 72, sizeof(ki_pid));
-        char *ki_tdname = (char *)&ptr[447];
 
-        if (strncmp(name, ki_tdname, 20) == 0 && ki_pid != mypid) {
-            pid = ki_pid;
+        /* Ask the previous instance to shut down cleanly first so any active
+         * SQLite or file write completes without truncation. */
+        if (kill(pid, SIGTERM) != 0) {
+            if (errno == ESRCH)
+                continue;
+            installer_log("[WKALI] SIGTERM to pid %d failed (errno=%d)\n",
+                          (int)pid, errno);
+            return -1;
         }
-        ptr += (size_t)ki_structsize;
+
+        int exited = 0;
+        for (int t = 0; t < WKALI_TERM_WAIT_TICKS; t++) {
+            usleep(100000);
+            if (kill(pid, 0) != 0 && errno == ESRCH) {
+                exited = 1;
+                break;
+            }
+        }
+        if (exited)
+            continue;
+
+        installer_log("[WKALI] Previous instance pid %d did not exit on SIGTERM; sending SIGKILL\n",
+                      (int)pid);
+        if (kill(pid, SIGKILL) != 0 && errno != ESRCH) {
+            installer_log("[WKALI] SIGKILL to pid %d failed (errno=%d)\n",
+                          (int)pid, errno);
+            return -1;
+        }
+        usleep(500000);
     }
 
-    free(buf);
-    return pid;
+    if (wkal_find_pid(name) != 0) {
+        installer_log("[WKALI] Previous instance still running after %d attempts\n",
+                      WKALI_MAX_KILL_ROUNDS);
+        return -1;
+    }
+    return 0;
 }
 
 /* PS5 System Calls (Internal) */
@@ -102,20 +115,12 @@ __attribute__((used)) volatile const char wkali_version_sig[] =
 
 int main(void) {
     struct MHD_Daemon *daemon;
-    pid_t pid;
 
     syscall(SYS_thr_set_name, -1, WKALI_THREAD_NAME);
 
-    /* Kill previous installer instances (bounded retries; ignore ESRCH races) */
-    for (int tries = 0; tries < 10 && (pid = find_pid(WKALI_THREAD_NAME)) > 0; tries++) {
-        if (kill(pid, SIGKILL) != 0) {
-            if (errno == ESRCH) {
-                continue;
-            }
-            installer_log("[WKALI] kill failed (errno=%d)\n", errno);
-            return EXIT_FAILURE;
-        }
-        sleep(1);
+    /* Gracefully stop any previous installer instance before binding the port. */
+    if (stop_previous_instances(WKALI_THREAD_NAME) != 0) {
+        return EXIT_FAILURE;
     }
 
     installer_log("[WKALI] %s Installer v%s (built %s) starting on port %d...\n",
@@ -141,7 +146,12 @@ int main(void) {
      * created for a partial cache. Nothing app-related happens at startup. */
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    signal(SIGTERM, SIG_IGN);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_sigterm;
+    sigemptyset(&sa.sa_mask);
+    (void)sigaction(SIGTERM, &sa, NULL);
+    (void)sigaction(SIGINT, &sa, NULL);
 
     /* Start the MHD daemon on loopback only, using a thread pool to handle
      * concurrent AppCache requests. MHD_OPTION_SOCK_ADDR overrides the port
@@ -153,6 +163,7 @@ int main(void) {
                               MHD_OPTION_SOCK_ADDR, &loopback_addr,
                               MHD_OPTION_THREAD_POOL_SIZE, (unsigned int)8,
                               MHD_OPTION_PER_IP_CONNECTION_LIMIT, (unsigned int)32,
+                              MHD_OPTION_CONNECTION_TIMEOUT, (unsigned int)15,
                               MHD_OPTION_END);
 
     if (NULL == daemon) {
@@ -166,15 +177,23 @@ int main(void) {
     /* Launch the browser at a versioned URL so the old AppCache master entry
      * for "/" is never served from the previous install. */
     char browser_url[256];
-    snprintf(browser_url, sizeof(browser_url),
-             "http://127.0.0.1:%d/?v=%s", WKALI_PORT, WKAL_FULL_VERSION);
-    ps5_launch_browser(browser_url);
+    int url_len = snprintf(browser_url, sizeof(browser_url),
+                           "http://127.0.0.1:%d/?v=%s", WKALI_PORT, WKAL_FULL_VERSION);
+    if (url_len <= 0 || (size_t)url_len >= sizeof(browser_url) ||
+        ps5_launch_browser(browser_url) != 0) {
+        installer_log("[WKALI] Browser launch failed; aborting install.\n");
+        atomic_store(&http_keep_running, 0);
+    }
 
     /* Main loop — runs until /install succeeds (which also installs the
-     * homescreen app) and sets http_keep_running to 0 */
+     * homescreen app) and sets http_keep_running to 0, or until the watchdog
+     * detects a stalled/closed browser. */
     int webkit_clear_attempts = 0;
+    int64_t attempt_start_ms = wkal_monotonic_ms();
+    int browser_seen = 0;
+    int64_t browser_gone_since_ms = 0;
 
-    while (atomic_load(&http_keep_running)) {
+    while (atomic_load(&http_keep_running) && !sigterm_received) {
         /* Check if the frontend requested a one-shot origin AppCache clear */
         if (atomic_load(&webkit_data_cleared)) {
             atomic_store(&webkit_data_cleared, 0);
@@ -189,15 +208,30 @@ int main(void) {
                 (void)wkal_wait_browser_closed(4000u);
                 usleep(300000);
 
-                if (installer_clear_webkit_data() == 0) {
+                wkal_action_lock();
+                int already_done = atomic_load(&install_completed);
+                int clear_rc = already_done ? 0 : installer_clear_webkit_data();
+                wkal_action_unlock();
+
+                if (already_done) {
+                    break;
+                }
+                if (clear_rc == 0) {
                     installer_log("[WKALI] Origin cache cleared for port %d. Re-launching browser (attempt %d)...\n",
                                   WKALI_PORT, webkit_clear_attempts);
                     simulate_on_clear_success();
                     char retry_url[256];
-                    snprintf(retry_url, sizeof(retry_url),
-                             "http://127.0.0.1:%d/?v=%s&retry=1",
-                             WKALI_PORT, WKAL_FULL_VERSION);
-                    ps5_launch_browser(retry_url);
+                    int rlen = snprintf(retry_url, sizeof(retry_url),
+                                        "http://127.0.0.1:%d/?v=%s&retry=1",
+                                        WKALI_PORT, WKAL_FULL_VERSION);
+                    attempt_start_ms = wkal_monotonic_ms();
+                    browser_seen = 0;
+                    browser_gone_since_ms = 0;
+                    if (rlen <= 0 || (size_t)rlen >= sizeof(retry_url) ||
+                        ps5_launch_browser(retry_url) != 0) {
+                        installer_log("[WKALI] Browser retry launch failed; stopping installer.\n");
+                        atomic_store(&http_keep_running, 0);
+                    }
                 } else {
                     installer_log("[WKALI] Origin cache clear failed for port %d; stopping installer.\n",
                                   WKALI_PORT);
@@ -209,13 +243,55 @@ int main(void) {
                 atomic_store(&http_keep_running, 0);
             }
         }
+
+        if (!atomic_load(&http_keep_running))
+            break;
+
+        /* Watchdog: prevent hanging indefinitely if the browser crashes, is
+         * closed manually, or stalls without sending HTTP requests. */
+        int64_t now_ms = wkal_monotonic_ms();
+        if (now_ms > 0 && !wkal_install_in_progress() && !atomic_load(&install_completed)) {
+            int64_t last_http = wkal_http_last_activity_ms();
+            int64_t ref_ms = (last_http > attempt_start_ms) ? last_http : attempt_start_ms;
+            if (last_http > attempt_start_ms)
+                browser_seen = 1;
+
+            int br = wkal_browser_is_running();
+            if (br == 1) {
+                browser_seen = 1;
+                browser_gone_since_ms = 0;
+            } else if (br == 0 && browser_seen && !atomic_load(&webkit_data_cleared)) {
+                if (browser_gone_since_ms == 0) {
+                    browser_gone_since_ms = now_ms;
+                } else if (now_ms - browser_gone_since_ms >= WKALI_BROWSER_GONE_GRACE_MS) {
+                    installer_log("[WKALI] Browser closed before install completed; stopping installer.\n");
+                    atomic_store(&http_keep_running, 0);
+                    break;
+                }
+            }
+
+            if (ref_ms > 0 && now_ms - ref_ms >= WKALI_IDLE_TIMEOUT_MS) {
+                installer_log("[WKALI] Installer idle timeout (%lld ms); stopping.\n",
+                              (long long)(now_ms - ref_ms));
+                atomic_store(&http_keep_running, 0);
+                break;
+            }
+        }
+
         usleep(100000); /* 100ms sleep */
     }
 
+    /* Signal shutdown to MHD workers first, then wait for any active /install
+     * transaction (SQLite/file writes) to finish cleanly before inspecting
+     * install_completed or tearing down the server. */
+    atomic_store(&http_keep_running, 0);
+    wkal_action_lock();
     int completed = atomic_load(&install_completed);
+    wkal_action_unlock();
+
     if (completed) {
         installer_notify(WKAL_APP_NAME " v%s cached successfully!", WKAL_FULL_VERSION);
-    } else {
+    } else if (!sigterm_received) {
         installer_notify(WKAL_APP_NAME " Installer: failed");
     }
     /* Give the final action response time to reach the browser. */

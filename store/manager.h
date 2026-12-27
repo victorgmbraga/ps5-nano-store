@@ -74,7 +74,7 @@ typedef struct {
     char thread_name[32];
     char placement[16];
     int hide_after_launch;
-    char summary[160];
+    char summary[256];
     char elf[128];
     char sha256[65];
     size_t size;

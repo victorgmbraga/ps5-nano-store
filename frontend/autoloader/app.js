@@ -56,56 +56,64 @@
   async function isJailbroken(chain) {
     try {
       var uid = await chain.syscall(NR_GETUID);
-      return (uid.low | 0) === 0;
+      return !!uid && (uid.low | 0) === 0 && (uid.hi | 0) === 0;
     } catch (_) {
       return false;
     }
   }
 
-  async function runAutoloader() {
-    // Silence logger and alert calls from the vendored Wobkot runtime.
-    window.writeLog = function () {};
-    window.alert = function () {};
-    window.WKAL_CLOSE_BROWSER = closeBrowser;
+  var activeRun = null;
 
-    var config = window.WKAL_PAGE || {};
-    var appName = config.appName || 'PS5 Nano Store';
-    if (typeof document !== 'undefined' && config.version) {
-      document.title = appName + ' v' + config.version +
-        (config.buildTime ? ' (built ' + config.buildTime + ')' : '');
-    }
+  function runAutoloader() {
+    if (activeRun) return activeRun;
+    activeRun = (async function () {
+      // Silence logger and alert calls from the vendored Wobkot runtime.
+      window.writeLog = function () {};
+      window.alert = function () {};
+      window.WKAL_CLOSE_BROWSER = closeBrowser;
 
-    // Fast path for Web UI profiles: if the daemon's HTTP interface is already
-    // listening on loopback, navigate directly to it without running Wobkot.
-    if (config.webUiUrl) {
-      var alive = await probeWebUi(config.webUiProbeUrl || config.webUiUrl);
-      if (alive) {
-        if (typeof location !== 'undefined' && typeof location.replace === 'function') {
-          location.replace(config.webUiUrl);
-        }
-        return { skipped: true, redirected: true };
+      var config = window.WKAL_PAGE || {};
+      var appName = config.appName || 'PS5 Nano Store';
+      if (typeof document !== 'undefined' && config.version) {
+        document.title = appName + ' v' + config.version +
+          (config.buildTime ? ' (built ' + config.buildTime + ')' : '');
       }
-    }
 
-    var wobkot = window.wobkot;
-    if (!wobkot || typeof wobkot.initialize !== 'function' || typeof wobkot.runRelapse !== 'function') {
-      throw new Error('Wobkot runtime is unavailable');
-    }
+      // Fast path for Web UI profiles: if the daemon's HTTP interface is already
+      // listening on loopback, navigate directly to it without running Wobkot.
+      if (config.webUiUrl) {
+        var alive = await probeWebUi(config.webUiProbeUrl || config.webUiUrl);
+        if (alive) {
+          if (typeof location !== 'undefined' && typeof location.replace === 'function') {
+            location.replace(config.webUiUrl);
+          }
+          return { skipped: true, redirected: true };
+        }
+      }
 
-    var runtime = await wobkot.initialize();
-    if (await isJailbroken(runtime.chain)) {
+      var wobkot = window.wobkot;
+      if (!wobkot || typeof wobkot.initialize !== 'function' || typeof wobkot.runRelapse !== 'function') {
+        throw new Error('Wobkot runtime is unavailable');
+      }
+
+      var runtime = await wobkot.initialize();
+      if (await isJailbroken(runtime.chain)) {
+        closeBrowser();
+        return { skipped: true };
+      }
+
+      await wobkot.runRelapse();
       closeBrowser();
-      return { skipped: true };
-    }
-
-    await wobkot.runRelapse();
-    closeBrowser();
-    return { skipped: false };
+      return { skipped: false };
+    })();
+    return activeRun;
   }
 
   window.WKAL_RUN_AUTOLOADER = runAutoloader;
 
   if (!window.WKAL_DISABLE_AUTORUN) {
-    runAutoloader().catch(function () {});
+    runAutoloader().catch(function () {
+      closeBrowser();
+    });
   }
 }());

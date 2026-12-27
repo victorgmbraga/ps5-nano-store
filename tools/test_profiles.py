@@ -1130,11 +1130,22 @@ def main():
         )
         require(custom_ver["full"] == "2-cache-test", f"unexpected custom version: {custom_ver}")
 
-        # C header escaping in gen_version.header_text
-        tricky_ver = gen_version.get_version_info(
-            build_type="stable", env={"CUSTOM_VERSION": 'q"b\\n\n'}, all_tags=["v1"], head_tags=[], git_hash="abc1234", dirty=False
-        )
-        vh = gen_version.header_text(tricky_ver)
+        # Unsafe CUSTOM_VERSION / BUILD_VERSION must be rejected, and header_text must still escape safely
+        bad_custom = False
+        try:
+            gen_version.get_version_info(
+                build_type="stable", env={"CUSTOM_VERSION": 'q"b\\n\n'}, all_tags=["v1"], head_tags=[], git_hash="abc1234", dirty=False
+            )
+        except ValueError:
+            bad_custom = True
+        require(bad_custom, "unsafe CUSTOM_VERSION must raise ValueError")
+        vh = gen_version.header_text({
+            "base": "2",
+            "build_type": "stable",
+            "suffix": "abc1234",
+            "full": '2-q"b\\n\n',
+            "build_time": "2026-01-01 00:00:00 UTC",
+        })
         require(r'#define WKAL_FULL_VERSION "2-q\"b\\n"' in vh, f"unexpected escaped version header:\n{vh}")
 
         # Non-hex sha256 digest in GitHub API response must be ignored safely

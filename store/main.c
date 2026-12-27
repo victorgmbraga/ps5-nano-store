@@ -10,6 +10,7 @@
 
 #include <arpa/inet.h>
 #include <curl/curl.h>
+#include <errno.h>
 #include <microhttpd.h>
 #include <netinet/in.h>
 #include <signal.h>
@@ -22,10 +23,10 @@
 #include <unistd.h>
 
 #include "browser_close.h"
-#include "elfldr.h"
 #include "http_server.h"
 #include "installer_support.h"
 #include "manager.h"
+#include "proc_find.h"
 #include "ps5_exec.h"
 #include "ps5_launcher.h"
 #include "wkali_version.h"
@@ -49,16 +50,35 @@ static void init_loopback_addr(void) {
 #endif
 }
 
+static void on_term_signal(int sig) {
+    (void)sig;
+    atomic_store(&g_manager_keep_running, 0);
+}
+
 int main(void) {
     syscall(SYS_thr_set_name, -1, MANAGER_THREAD_NAME);
 
-    /* Replace any previous running manager instance. */
-    pid_t prev;
-    while ((prev = elfldr_find_pid(MANAGER_THREAD_NAME)) > 0) {
-        if (kill(prev, SIGKILL) != 0) {
+    /* Replace any previous running manager instance (bounded retries; ignore ESRCH). */
+    for (int tries = 0; tries < 10; tries++) {
+        pid_t prev = wkal_find_pid(MANAGER_THREAD_NAME);
+        if (prev <= 0) break;
+        if (kill(prev, SIGTERM) != 0) {
+            if (errno == ESRCH) continue;
             break;
         }
-        sleep(1);
+        int gone = 0;
+        for (int t = 0; t < 20; t++) {
+            usleep(100000);
+            if (kill(prev, 0) != 0 && errno == ESRCH) {
+                gone = 1;
+                break;
+            }
+        }
+        if (gone) continue;
+        if (kill(prev, SIGKILL) != 0 && errno != ESRCH) {
+            break;
+        }
+        usleep(500000);
     }
 
     installer_log("[WKMG] PS5 Nano Store v%s starting on 127.0.0.1:%d...\n",
@@ -71,7 +91,12 @@ int main(void) {
 
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    signal(SIGTERM, SIG_IGN);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_term_signal;
+    sigemptyset(&sa.sa_mask);
+    (void)sigaction(SIGTERM, &sa, NULL);
+    (void)sigaction(SIGINT, &sa, NULL);
 
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != 0) {
         installer_notify("PS5 Nano Store: libcurl init failed");
@@ -91,6 +116,7 @@ int main(void) {
         MHD_OPTION_THREAD_POOL_SIZE, (unsigned int)4,
         MHD_OPTION_THREAD_STACK_SIZE, (size_t)(256u * 1024u),
         MHD_OPTION_PER_IP_CONNECTION_LIMIT, (unsigned int)16,
+        MHD_OPTION_CONNECTION_TIMEOUT, (unsigned int)15,
         MHD_OPTION_END);
 
     if (!daemon) {
@@ -99,7 +125,7 @@ int main(void) {
         return 1;
     }
 
-    manager_http_start_refresh();
+    (void)manager_http_start_refresh();
 
     /* Best-effort RAM-only browser fullscreen patch (1920x1080) so Nano Store
      * opens maximized on the PS5; falls back silently to the normal window. */
@@ -119,7 +145,7 @@ int main(void) {
     usleep(400000);
     (void)wkal_close_browser();
     MHD_stop_daemon(daemon);
-    if (manager_http_wait_idle(3000u) == 0) {
+    if (manager_http_wait_idle(8000u) == 0) {
         curl_global_cleanup();
     }
     return 0;

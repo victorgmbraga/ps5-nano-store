@@ -99,17 +99,26 @@ static int query_server(const char *host, struct in_addr server, uint32_t *addr_
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0 &&
         connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0 &&
         send(fd, packet, len, 0) == (ssize_t)len) {
-        for (int tries = 0; tries < 4 && rc != 0; tries++) {
+        int eintr_count = 0;
+        for (int tries = 0; tries < 4; ) {
             ssize_t got = recv(fd, packet, sizeof(packet), 0);
             if (got < 0 && errno == EINTR) {
+                if (++eintr_count >= 8) break;
                 continue;
             }
             if (got <= 0) break;
             rc = manager_dns_parse_a_response(packet, (size_t)got, id, addr_out);
+            if (rc == 0 || rc == -1) {
+                /* Either resolved an A record (0) or received a definitive
+                 * error / NXDOMAIN / no-A reply for our TXID (-1); stop now
+                 * instead of waiting another 2s timeout on this server. */
+                break;
+            }
+            tries++;
         }
     }
     close(fd);
-    return rc;
+    return (rc == 0) ? 0 : -1;
 }
 
 static int direct_lookup(const char *host, char *ip, size_t ip_size) {

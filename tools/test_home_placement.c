@@ -73,16 +73,48 @@ static void test_pure_helpers(void) {
     assert(p3 != NULL);
     assert(strstr(p3, "\"data\" : 50, \"key\" : \"sort_priority\"") != NULL);
 
+    /* String patching updates both "data" and "size" inside field_list */
+    char *p4 = wkal_hp_patch_field_list_str(cjson, "hubapp_uri", "pshome:gamehub?titleId=WKKS00001");
+    assert(p4 != NULL);
+    assert(strstr(p4, "{\"data\":\"pshome:gamehub?titleId=WKKS00001\",\"key\":\"hubapp_uri\",\"size\":32,\"type\":2}") != NULL);
+    /* Reject JSON-breaking quotes/backslashes or integer fields */
+    assert(wkal_hp_patch_field_list_str(cjson, "hubapp_uri", "bad\"quote") == NULL);
+    assert(wkal_hp_patch_field_list_str(cjson, "hubapp_uri", "bad\\slash") == NULL);
+    assert(wkal_hp_patch_field_list_str(cjson, "display_location", "138") == NULL);
+    assert(wkal_hp_patch_field_list_str(cjson, "missing_key", "ok") == NULL);
+
+    /* String patching handles braces inside quoted values and updates size */
+    const char *braced =
+        "{\"field_list\":["
+        "{\"data\":\"psmediahub:main?x={a}b\",\"key\":\"hubapp_uri\",\"size\":21,\"type\":2}"
+        "]}";
+    char *p5 = wkal_hp_patch_field_list_str(braced, "hubapp_uri", "pshome:gamehub?titleId=WKKS00001");
+    assert(p5 != NULL);
+    assert(strstr(p5, "{\"data\":\"pshome:gamehub?titleId=WKKS00001\",\"key\":\"hubapp_uri\",\"size\":32,\"type\":2}") != NULL);
+
     free(p1);
     free(p2);
     free(p3);
+    free(p4);
+    free(p5);
 }
 
 int main(int argc, char **argv) {
     test_pure_helpers();
 
 #ifndef WKAL_HOME_PLACEMENT_NO_SQLITE
-    if (argc >= 3) {
+    if (argc == 3 && strcmp(argv[1], "--clear-cache") == 0) {
+        wkal_home_clear_query_cache_dir(argv[2]);
+        printf("home_placement query cache clear test passed.\n");
+        return 0;
+    }
+    if (argc == 4 && strcmp(argv[1], "--expect-db-err") == 0) {
+        int rc = wkal_home_placement_apply_paths(argv[2], argv[3], "WKKS00001", 138, 50);
+        assert(rc == WKAL_HP_ERR_DB);
+        printf("home_placement sqlite error-path test passed.\n");
+        return 0;
+    }
+    if (argc == 3) {
         const char *app_db = argv[1];
         const char *info_db = argv[2];
 
@@ -98,10 +130,6 @@ int main(int argc, char **argv) {
         /* Second apply is a pure read-only no-op */
         int rc2 = wkal_home_placement_apply_paths(app_db, info_db, "WKKS00001", 138, 50);
         assert(rc2 == WKAL_HP_UNCHANGED);
-
-        if (argc >= 4) {
-            wkal_home_clear_query_cache_dir(argv[3]);
-        }
 
         printf("home_placement sqlite end-to-end tests passed.\n");
     }

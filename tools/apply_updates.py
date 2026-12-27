@@ -17,7 +17,6 @@ and local maintenance:
 """
 
 import argparse
-import gzip
 import hashlib
 import json
 import os
@@ -27,8 +26,10 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -50,10 +51,50 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not str(newurl).lower().startswith("https://"):
             raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None and req is not None:
+            old_host = urllib.parse.urlparse(req.full_url).netloc.lower()
+            new_host = urllib.parse.urlparse(str(newurl)).netloc.lower()
+            if old_host != new_host:
+                new_req.headers.pop("Authorization", None)
+                new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
 
 
 _HTTPS_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
+
+
+def _write_text_atomic(path, text):
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".tmp-", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _read_zip_member_limited(zf, info, max_bytes, label):
+    """Read a ZIP member with a real streaming uncompressed byte cap (verifying CRC-32)."""
+    chunks = []
+    total = 0
+    with zf.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(1 << 16)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"{label}: decompressed member {info.filename!r} exceeds {max_bytes} bytes limit")
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def sha256_bytes(data):
@@ -80,39 +121,51 @@ def validate_ps5_elf(data, label="payload"):
 def _download_asset(url, token="", max_bytes=MAX_DOWNLOAD_BYTES, attempts=4):
     if not url.startswith("https://github.com/"):
         raise ValueError(f"Refusing non-GitHub HTTPS asset URL: {url}")
+    # Public GitHub release asset downloads redirect to signed CDN URLs; never
+    # send GITHUB_TOKEN on /releases/download/ requests (and strip across hosts).
     headers = {
         "Accept": "application/octet-stream",
         "Accept-Encoding": "gzip",
         "User-Agent": "ps5-nano-store-update-bot",
     }
-    if token:
+    if token and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {token}"
 
     last_err = None
     for attempt in range(attempts):
         req = urllib.request.Request(url, headers=headers)
         chunks = []
-        total = 0
+        total_wire = 0
+        total_out = 0
         try:
             with _HTTPS_OPENER.open(req, timeout=120) as resp:
                 is_gzip = resp.headers.get("Content-Encoding", "").strip().lower() == "gzip"
+                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS) if is_gzip else None
                 while True:
                     chunk = resp.read(1 << 16)
                     if not chunk:
                         break
-                    total += len(chunk)
-                    if total > max_bytes:
+                    total_wire += len(chunk)
+                    if total_wire > max_bytes:
                         raise ValueError(f"Asset exceeds {max_bytes} bytes limit")
-                    chunks.append(chunk)
-            raw = b"".join(chunks)
-            if is_gzip:
-                raw = gzip.decompress(raw)
-                if len(raw) > max_bytes:
-                    raise ValueError(f"Decompressed asset exceeds {max_bytes} bytes limit")
-            return raw
+                    if decomp is not None:
+                        out = decomp.decompress(chunk, max_bytes - total_out + 1)
+                        total_out += len(out)
+                        if total_out > max_bytes or decomp.unconsumed_tail:
+                            raise ValueError(f"Decompressed asset exceeds {max_bytes} bytes limit")
+                        chunks.append(out)
+                    else:
+                        chunks.append(chunk)
+                if decomp is not None:
+                    tail = decomp.flush(max_bytes - total_out + 1)
+                    total_out += len(tail)
+                    if total_out > max_bytes:
+                        raise ValueError(f"Decompressed asset exceeds {max_bytes} bytes limit")
+                    chunks.append(tail)
+            return b"".join(chunks)
         except ValueError:
             raise
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, zlib.error) as exc:
             last_err = exc
             if attempt + 1 < attempts:
                 time.sleep(1 + attempt)
@@ -145,44 +198,72 @@ def inspect_downloaded_homebrew_zip(raw_bytes, asset_name, title_id, zip_root=""
             total_uncomp = 0
             for info in infos:
                 name = info.filename
-                if not name or name.startswith("/") or "\\" in name:
+                if not name or name.startswith("/") or "\\" in name or "//" in name:
                     raise ValueError(f"{asset_name}: unsafe archive entry path {name!r}")
-                parts = [seg for seg in name.split("/") if seg]
-                if any(seg in (".", "..") for seg in parts):
+                if any(ord(ch) < 0x20 for ch in name):
+                    raise ValueError(f"{asset_name}: control character in archive entry path {name!r}")
+                trimmed = name[:-1] if name.endswith("/") else name
+                parts = trimmed.split("/") if trimmed else []
+                if any(seg in ("", ".", "..") for seg in parts):
                     raise ValueError(f"{asset_name}: traversal archive entry path {name!r}")
                 if info.flag_bits & 0x1:
                     raise ValueError(f"{asset_name}: encrypted zip entry {name!r} is not supported")
+                if (
+                    info.file_size >= 0xFFFFFFFF
+                    or info.compress_size >= 0xFFFFFFFF
+                    or info.header_offset >= 0xFFFFFFFF
+                ):
+                    raise ValueError(f"{asset_name}: ZIP64 entry {name!r} is not supported")
                 unix_mode = (info.external_attr >> 16) & 0o170000
                 if unix_mode == 0o120000:
                     raise ValueError(f"{asset_name}: archive contains symlink {name!r}")
                 if unix_mode not in (0, 0o100000, 0o040000):
                     raise ValueError(f"{asset_name}: archive contains disallowed special file {name!r}")
+                if unix_mode == 0o040000 and not info.is_dir():
+                    raise ValueError(f"{asset_name}: directory entry {name!r} missing trailing slash")
                 if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                     raise ValueError(
                         f"{asset_name}: unsupported zip compression method {info.compress_type} for {name!r}"
                     )
                 if info.compress_type == zipfile.ZIP_STORED and info.compress_size != info.file_size:
                     raise ValueError(f"{asset_name}: stored size mismatch for {name!r}")
-                if not info.is_dir():
-                    if info.file_size > MAX_ZIP_ENTRY_UNCOMP:
-                        raise ValueError(f"{asset_name}: entry {name!r} exceeds 128 MiB limit")
-                    total_uncomp += info.file_size
-                    if total_uncomp > MAX_ZIP_TOTAL_UNCOMP:
-                        raise ValueError(f"{asset_name}: total uncompressed size exceeds 512 MiB limit")
                 if prefix and name != prefix and not name.startswith(prefix):
                     raise ValueError(f"{asset_name}: entry {name!r} outside expected zip_root {prefix!r}")
                 rel = name[len(prefix):] if prefix else name
-                if rel == "eboot.bin" and not info.is_dir():
-                    found_eboot = True
-                elif rel == "sce_sys/param.json" and not info.is_dir():
-                    param_raw = zf.read(info).decode("utf-8", errors="strict")
-                    param_doc = json.loads(param_raw)
-                    param_tid = str(param_doc.get("titleId") or "")
-                    if param_tid != title_id:
-                        raise ValueError(
-                            f"{asset_name}: param.json titleId {param_tid!r} does not match expected {title_id!r}"
+                if not info.is_dir():
+                    if info.file_size > MAX_ZIP_ENTRY_UNCOMP or info.compress_size > MAX_ZIP_ENTRY_UNCOMP + 65536:
+                        raise ValueError(f"{asset_name}: entry {name!r} exceeds 128 MiB limit")
+                    # Stream-decompress every entry to verify CRC-32 and real
+                    # uncompressed size (matching store/zip_extract.c).
+                    entry_limit = min(MAX_ZIP_ENTRY_UNCOMP, MAX_ZIP_TOTAL_UNCOMP - total_uncomp)
+                    if rel == "sce_sys/param.json":
+                        param_bytes = _read_zip_member_limited(
+                            zf, info, min(entry_limit, 1024 * 1024), asset_name
                         )
-                    found_param = True
+                        total_uncomp += len(param_bytes)
+                        param_raw = param_bytes.decode("utf-8", errors="strict")
+                        param_doc = json.loads(param_raw)
+                        param_tid = str(param_doc.get("titleId") or "")
+                        if param_tid != title_id:
+                            raise ValueError(
+                                f"{asset_name}: param.json titleId {param_tid!r} does not match expected {title_id!r}"
+                            )
+                        found_param = True
+                    else:
+                        entry_size = 0
+                        with zf.open(info, "r") as stream:
+                            while True:
+                                buf = stream.read(1 << 16)
+                                if not buf:
+                                    break
+                                entry_size += len(buf)
+                                if entry_size > entry_limit:
+                                    raise ValueError(
+                                        f"{asset_name}: decompressed entry {name!r} exceeds size safety cap"
+                                    )
+                        total_uncomp += entry_size
+                        if rel == "eboot.bin":
+                            found_eboot = True
 
     if not found_eboot or not found_param:
         raise ValueError(
@@ -212,9 +293,7 @@ def apply_package_update_to_json(profile_path, latest_tag, latest_asset, inspect
     pkg["sha256"] = inspected["sha256"]
     pkg["size"] = int(inspected["size"])
 
-    with open(profile_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    _write_text_atomic(profile_path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def inspect_downloaded_asset(raw_bytes, asset_name, archive_member="", expected_digest=""):
@@ -243,7 +322,7 @@ def inspect_downloaded_asset(raw_bytes, asset_name, archive_member="", expected_
                     raise ValueError(f"{asset_name}: invalid archive member {archive_member!r}")
                 if info.file_size > MAX_DOWNLOAD_BYTES:
                     raise ValueError(f"{asset_name}: archive member exceeds 32 MiB limit")
-                elf_bytes = zf.read(info)
+                elf_bytes = _read_zip_member_limited(zf, info, MAX_DOWNLOAD_BYTES, asset_name)
         validate_ps5_elf(elf_bytes, label=f"{asset_name}:{archive_member}")
         return {
             "sha256": sha256_bytes(elf_bytes),
@@ -286,9 +365,7 @@ def apply_payload_update_to_json(profile_path, payload_name, latest_tag, latest_
         target.pop("asset_sha256", None)
         target.pop("archive_member", None)
 
-    with open(profile_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    _write_text_atomic(profile_path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def update_readme_version(readme_path, repo, old_tag, new_tag):
@@ -305,8 +382,7 @@ def update_readme_version(readme_path, repo, old_tag, new_tag):
     )
     updated, count = pattern.subn(lambda m: m.group(1) + new_tag + m.group(2), text)
     if count > 0 and updated != text:
-        with open(readme_path, "w", encoding="utf-8") as f:
-            f.write(updated)
+        _write_text_atomic(readme_path, updated)
         return True
     return False
 

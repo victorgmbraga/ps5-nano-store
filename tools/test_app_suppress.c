@@ -137,12 +137,15 @@ static void test_safety_guards(const char *root) {
     assert(lstat(real_dir, &st) == 0 && S_ISDIR(st.st_mode));
     assert(lstat(sym_path, &st) == 0 && S_ISLNK(st.st_mode));
 
-    /* Refuses symlinked apps_root directory. */
-    char root_link[256];
+    /* Refuses symlinked apps_root directory (with or without trailing slash). */
+    char root_link[256], root_link_slash[260];
     snprintf(root_link, sizeof(root_link), "%s/apps_link", root);
+    snprintf(root_link_slash, sizeof(root_link_slash), "%s/", root_link);
     assert(symlink(apps, root_link) == 0);
     assert(wkal_suppress_apply(root_link, "FAKE00000", "WKFM00001", mock_uninstall) == -1);
     assert(wkal_suppress_release(root_link, "FAKE00000") == -1);
+    assert(wkal_suppress_apply(root_link_slash, "FAKE00000", "WKFM00001", mock_uninstall) == -1);
+    assert(wkal_suppress_release(root_link_slash, "FAKE00000") == -1);
 }
 
 int main(int argc, char **argv) {

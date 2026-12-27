@@ -8,7 +8,7 @@
   "icon": "assets/date-time-sync-icon.svg",
   "payload": {
     "name": "PS5 Date & Time Sync",
-    "process_name": "ps5-date-time-sync.elf",
+    "process_name": "date-time-sync.elf",
     "repo": "kerrdec97/ps5-date-time-sync",
     "tag": "v1.0.0",
     "asset": "ps5-date-time-sync.elf",

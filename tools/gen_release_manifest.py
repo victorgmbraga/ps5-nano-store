@@ -22,11 +22,29 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 from profile_config import validate_all_profiles
+
+
+def _write_text_atomic(path, text):
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".tmp-", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def sha256_file(path):
@@ -215,6 +233,7 @@ def build_manifest(
                 and f"/releases/download/{catalog_tag}/" in str(prev.get("url") or "")
             ):
                 obsolete_catalog_elfs.append(prev["elf"])
+            reused_prev = False
         elif prev and prev.get("elf") and prev.get("sha256") and prev.get("url") and prev.get("size") is not None:
             elf_name = prev["elf"]
             size = int(prev["size"])
@@ -222,24 +241,25 @@ def build_manifest(
             url = prev["url"]
             target_ver = str(prev.get("version") or target_ver)
             entry_tag = str(prev.get("tag") or _format_tag(target_ver))
+            reused_prev = True
         else:
             continue
 
         entries.append(
             {
                 "id": pid,
-                "variant_of": p.get("variant_of") or "",
-                "app_name": p["app_name"],
-                "author": profile_author(p, repo=repo),
-                "title_id": p["title_id"],
-                "port": p["port"],
-                "thread_name": p["thread_name"],
-                "placement": placement,
-                "hide_after_launch": bool(p.get("hide_after_launch", False)),
-                "summary": payload_summary(p, version=target_ver),
+                "variant_of": (prev.get("variant_of") if reused_prev and "variant_of" in prev else p.get("variant_of")) or "",
+                "app_name": prev["app_name"] if reused_prev and prev.get("app_name") else p["app_name"],
+                "author": prev["author"] if reused_prev and prev.get("author") else profile_author(p, repo=repo),
+                "title_id": prev["title_id"] if reused_prev and prev.get("title_id") else p["title_id"],
+                "port": int(prev["port"]) if reused_prev and prev.get("port") is not None else p["port"],
+                "thread_name": prev["thread_name"] if reused_prev and prev.get("thread_name") else p["thread_name"],
+                "placement": prev["placement"] if reused_prev and prev.get("placement") else placement,
+                "hide_after_launch": bool(prev["hide_after_launch"]) if reused_prev and "hide_after_launch" in prev else bool(p.get("hide_after_launch", False)),
+                "summary": prev["summary"] if reused_prev and prev.get("summary") else payload_summary(p, version=target_ver),
                 "version": target_ver,
                 "tag": entry_tag,
-                "repo": str(repo),
+                "repo": str(prev.get("repo") or repo) if reused_prev else str(repo),
                 "elf": elf_name,
                 "sha256": digest,
                 "size": size,
@@ -321,11 +341,11 @@ def build_manifest(
         manifest["store"] = store_info
 
     if obsolete_out is not None:
-        os.makedirs(os.path.dirname(os.path.abspath(obsolete_out)), exist_ok=True)
         unique_obsolete = sorted(set(obsolete_catalog_elfs))
-        with open(obsolete_out, "w", encoding="utf-8") as f:
-            for item in unique_obsolete:
-                f.write(f"{item}\n")
+        _write_text_atomic(
+            obsolete_out,
+            "".join(f"{item}\n" for item in unique_obsolete),
+        )
 
     return manifest
 
@@ -361,17 +381,11 @@ def main(argv=None):
         store_tag=args.store_tag,
         obsolete_out=args.obsolete_out,
     )
-    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    with open(args.output, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-        f.write("\n")
+    _write_text_atomic(args.output, json.dumps(manifest, indent=2) + "\n")
 
     if args.icons_output:
         icons_cat = build_icons_catalog()
-        os.makedirs(os.path.dirname(os.path.abspath(args.icons_output)), exist_ok=True)
-        with open(args.icons_output, "w", encoding="utf-8") as f:
-            json.dump(icons_cat, f, separators=(",", ":"))
-            f.write("\n")
+        _write_text_atomic(args.icons_output, json.dumps(icons_cat, separators=(",", ":")) + "\n")
         print(
             f"Generated {args.icons_output} ({len(icons_cat['icons'])} SVG icons)"
         )

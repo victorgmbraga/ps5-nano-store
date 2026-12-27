@@ -40,6 +40,15 @@ PARAM_JSON = os.path.join(REPO, "assets", "param.json")
 PARAM_TEMPLATE = os.path.join(REPO, "assets", "param.json.template")
 
 SEQUENTIAL_TAG_RE = re.compile(r"^v([1-9][0-9]*)$")
+SAFE_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _validate_version_token(value, label):
+    if not SAFE_VERSION_RE.match(value) or ".." in value:
+        raise ValueError(
+            f"Invalid {label} {value!r}; expected 1..64 chars matching {SAFE_VERSION_RE.pattern} without '..'"
+        )
+    return value
 
 
 def git(*args):
@@ -95,10 +104,12 @@ def get_version_info(build_type=None, env=None, all_tags=None, head_tags=None, g
 
     base = resolve_base_version(all_tags=all_tags, head_tags=head_tags, dirty=dirty)
     custom = env_map.get("CUSTOM_VERSION", "").strip()
+    if custom:
+        _validate_version_token(custom, "CUSTOM_VERSION")
 
     suffix = git_hash or "unknown"
     if dirty:
-        suffix = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+        suffix = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M%S")
 
     if custom:
         full = f"{base}-{custom}"
@@ -108,11 +119,15 @@ def get_version_info(build_type=None, env=None, all_tags=None, head_tags=None, g
         segment = "pre" if build_type == "pre-release" else "dev"
         full = f"{base}-{segment}-{suffix}"
 
+    override_full = (env_map.get("BUILD_VERSION") or "").strip()
+    if override_full:
+        _validate_version_token(override_full, "BUILD_VERSION")
+
     return {
         "base": base,
         "build_type": build_type,
         "suffix": suffix,
-        "full": env_map.get("BUILD_VERSION") or full,
+        "full": override_full or full,
         "git_hash": git_hash or "unknown",
         "dirty": dirty,
         "build_time": datetime.datetime.now(datetime.timezone.utc).strftime(

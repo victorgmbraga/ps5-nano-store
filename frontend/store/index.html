@@ -879,7 +879,9 @@
         pills.push('<span class="meta-pill amber">Offline / Manifest Error</span>');
       }
 
-      var instCount = s.installed_count || (s.local_installed ? s.local_installed.length : 0);
+      var instCount = (s.manifest_state === 'ready')
+        ? (s.installed_count || 0)
+        : (s.local_installed ? s.local_installed.length : 0);
       pills.push('<span class="meta-pill green">' + instCount + ' installed</span>');
 
       if (s.updates_count > 0) {
@@ -953,8 +955,10 @@
                    job.stage === 'installing' || job.stage === 'reloading') {
           pct = 100;
         }
+        var doneTxt = formatSize(job.bytes_done) || '0 KB';
+        var totTxt = formatSize(job.bytes_total);
         var stageLabel = job.stage === 'downloading'
-          ? 'Downloading ' + formatSize(job.bytes_done) + ' / ' + formatSize(job.bytes_total)
+          ? ('Downloading ' + doneTxt + (totTxt ? (' / ' + totTxt) : '...'))
           : (job.stage === 'verifying'
             ? 'Verifying SHA-256 checksum...'
             : (job.stage === 'extracting'
@@ -1086,8 +1090,26 @@
         }
         state.selectedApps[id] = true;
       }
+      var focusId = null;
+      try {
+        var active = document.activeElement;
+        if (active && typeof active.getAttribute === 'function') {
+          focusId = active.getAttribute('data-profile');
+        }
+      } catch (_) {}
       renderCatalog();
       renderActionControls();
+      if (focusId) {
+        try {
+          var cards = document.getElementById('appsGrid').querySelectorAll('.card[data-profile]');
+          for (var fi = 0; fi < cards.length; fi++) {
+            if (cards[fi].getAttribute('data-profile') === focusId && typeof cards[fi].focus === 'function') {
+              cards[fi].focus();
+              break;
+            }
+          }
+        } catch (_) {}
+      }
     }
 
     function bindCardInteractions(container) {
@@ -1177,10 +1199,19 @@
       }
 
       sec.classList.remove('hidden');
+      var LEGACY_TID_ICONS = {
+        WKKS00001: 'nano-jb',
+        WKMG00001: 'nano-store',
+        WKPW00001: 'pswloader',
+        WKLN00001: 'ps5-linux',
+        WKEL00001: 'elfldr',
+        PPSA99000: 'prosperostore'
+      };
       var cards = [];
       for (var i = 0; i < s.local_installed.length; i++) {
         var item = s.local_installed[i];
-        var iconKey = item.profile_id || 'icon';
+        var iconKey = item.profile_id || LEGACY_TID_ICONS[item.title_id] || 'icon';
+        var fallbackKind = (item.kind === 'homebrew_zip') ? 'Native homebrew' : 'Managed shortcut';
         var verBadge = item.legacy
           ? '<span class="status-badge legacy">Legacy</span>'
           : '<span class="status-badge installed">' + escapeHtml(formatVer(item.version)) + '</span>';
@@ -1190,7 +1221,7 @@
               '<img class="app-icon" src="' + iconUri(iconKey) + '" alt="" />' +
               '<div class="card-main">' +
                 '<div class="card-name">' + escapeHtml(item.app_name || item.title_id) + '</div>' +
-                '<div class="card-sub">' + escapeHtml(item.profile_id || 'Managed shortcut') + '</div>' +
+                '<div class="card-sub">' + escapeHtml(item.profile_id || fallbackKind) + '</div>' +
               '</div>' +
             '</div>' +
             '<div class="card-foot">' +
@@ -1305,11 +1336,15 @@
       state.iconsLoadedForStamp = '';
       state.busyRequest = true;
       renderAll();
-      apiPost('/api/refresh', {}).then(function () {
+      apiPost('/api/refresh', {}).then(function (res) {
         state.busyRequest = false;
+        if (!res.ok) {
+          showFlash('error', (res.data && res.data.error) || 'Failed to refresh catalog.');
+        }
         fetchStatus();
       }).catch(function () {
         state.busyRequest = false;
+        showFlash('error', 'Connection lost while refreshing catalog.');
         renderAll();
       });
     }
@@ -1415,12 +1450,12 @@
     document.getElementById('btnInstallSel').onclick = doInstallSelected;
     document.getElementById('btnSelectAll').onclick = function () {
       if (isBusy()) return;
-      var profiles = getProfiles();
+      var profiles = sortProfilesForDisplay(getProfiles());
       var seenTids = {};
       state.selectedApps = {};
       for (var i = 0; i < profiles.length; i++) {
         var p = profiles[i];
-        var tid = p.title_id || p.id;
+        var tid = (p.kind || 'shortcut') + ':' + (p.title_id || p.id);
         if (!seenTids[tid]) {
           seenTids[tid] = true;
           state.selectedApps[p.id] = true;

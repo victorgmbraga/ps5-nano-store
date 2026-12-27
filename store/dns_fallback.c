@@ -63,11 +63,14 @@ static size_t skip_dns_name(const uint8_t *buf, size_t len, size_t pos) {
     return 0;
 }
 
+/* Parse a DNS response for an A record.
+ * Returns 0 on match, -2 on TXID mismatch (caller may keep reading),
+ * or -1 on error / NXDOMAIN / SERVFAIL / no A record for this TXID. */
 int manager_dns_parse_a_response(const uint8_t *buf, size_t len,
                                  uint16_t id, uint32_t *addr_out) {
-    if (!buf || !addr_out || len < DNS_HEADER_SIZE) return -1;
-    if (read_u16(buf) != id) return -1;
-    if ((buf[2] & 0x80u) == 0u) return -1; /* QR must be response */
+    if (!buf || !addr_out || len < DNS_HEADER_SIZE) return -2;
+    if (read_u16(buf) != id) return -2;
+    if ((buf[2] & 0x80u) == 0u) return -2; /* QR must be response */
     if ((buf[2] & 0x02u) != 0u) return -1; /* TC truncated */
     if ((buf[3] & 0x0Fu) != 0u) return -1; /* RCODE must be NOERROR */
 

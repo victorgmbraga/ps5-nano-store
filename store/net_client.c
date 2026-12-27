@@ -2,7 +2,9 @@
 /* Verified HTTPS client for PS5 Nano Store (libcurl + mbedTLS). */
 
 #include <curl/curl.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +12,7 @@
 #include <unistd.h>
 
 #include "assets_cacert_pem.h"
+#include "http_server.h"
 #include "net_client.h"
 
 typedef struct {
@@ -80,11 +83,24 @@ static size_t file_write_cb(void *ptr, size_t size, size_t nmemb, void *userdata
     return ok;
 }
 
+static int mem_xferinfo_cb(void *userdata, curl_off_t dltotal, curl_off_t dlnow,
+                           curl_off_t ultotal, curl_off_t ulnow) {
+    (void)userdata;
+    (void)dltotal;
+    (void)dlnow;
+    (void)ultotal;
+    (void)ulnow;
+    return atomic_load(&g_manager_keep_running) ? 0 : 1;
+}
+
 static int file_xferinfo_cb(void *userdata, curl_off_t dltotal, curl_off_t dlnow,
                             curl_off_t ultotal, curl_off_t ulnow) {
     (void)ultotal;
     (void)ulnow;
     (void)dlnow;
+    if (!atomic_load(&g_manager_keep_running)) {
+        return 1;
+    }
     FileWriter *w = (FileWriter *)userdata;
     long code = 0;
     if (!w->curl ||
@@ -158,6 +174,9 @@ int manager_https_get_memory(const char *url,
     CURLcode res = configure_common_https(curl, url, 10L, 30L, max_bytes);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, mem_write_cb);
     if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_WRITEDATA, &writer);
+    if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, mem_xferinfo_cb);
+    if (res == CURLE_OK) res = curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &writer);
     if (res == CURLE_OK) res = curl_easy_perform(curl);
 
     long status = 0;
@@ -250,7 +269,8 @@ int manager_https_download_file(const char *url,
 
     int io_err = ferror(fp) != 0;
     if (fflush(fp) != 0) io_err = 1;
-    if (!io_err && fsync(fileno(fp)) != 0) io_err = 1;
+    if (!io_err && fsync(fileno(fp)) != 0 &&
+        errno != EINVAL && errno != ENOTSUP && errno != EROFS) io_err = 1;
     if (fclose(fp) != 0) io_err = 1;
 
     if (res != CURLE_OK) {

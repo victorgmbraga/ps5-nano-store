@@ -6,6 +6,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,7 +117,11 @@ static int remove_tree_safe(const char *path, int depth) {
     return err;
 }
 
-static int mkdir_p_777(const char *path) {
+/* Ensure a trusted base directory (such as /data/homebrew or a staging root)
+ * exists. Ancestors are checked with stat() so system symlinks like
+ * /data -> /user/data or /tmp -> /private/tmp are followed cleanly; chmod 0777
+ * is applied only to newly created directories and the leaf base directory. */
+static int ensure_base_dir_777(const char *path) {
     if (!path || !path[0]) return -1;
     char tmp[512];
     int n = snprintf(tmp, sizeof(tmp), "%s", path);
@@ -131,22 +136,100 @@ static int mkdir_p_777(const char *path) {
         if (*p == '/') {
             *p = '\0';
             struct stat st;
-            if (lstat(tmp, &st) == 0) {
+            if (stat(tmp, &st) == 0) {
                 if (!S_ISDIR(st.st_mode)) return -1;
             } else {
-                if (mkdir(tmp, 0777) != 0 && errno != EEXIST) return -1;
-                (void)chmod(tmp, 0777);
+                if (mkdir(tmp, 0777) != 0) {
+                    if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                        return -1;
+                    }
+                } else {
+                    (void)chmod(tmp, 0777);
+                }
             }
             *p = '/';
         }
     }
     struct stat st;
-    if (lstat(tmp, &st) == 0) {
+    if (stat(tmp, &st) == 0) {
         if (!S_ISDIR(st.st_mode)) return -1;
     } else {
-        if (mkdir(tmp, 0777) != 0 && errno != EEXIST) return -1;
+        if (mkdir(tmp, 0777) != 0) {
+            if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                return -1;
+            }
+        }
     }
     (void)chmod(tmp, 0777);
+    return 0;
+}
+
+/* Create nested relative subdirectories inside an already-created base_dir,
+ * verifying every relative segment with lstat() so ZIP entries can never
+ * traverse through symlinks inside the extraction tree. */
+static int mkdir_rel_777(const char *base_dir, const char *rel_path) {
+    if (!base_dir || !base_dir[0] || !rel_path || !rel_path[0]) return -1;
+    char cur[512];
+    int blen = snprintf(cur, sizeof(cur), "%s", base_dir);
+    if (blen <= 0 || (size_t)blen >= sizeof(cur)) return -1;
+    size_t cur_len = (size_t)blen;
+    while (cur_len > 1 && cur[cur_len - 1] == '/') {
+        cur[--cur_len] = '\0';
+    }
+
+    const char *p = rel_path;
+    while (*p) {
+        const char *slash = strchr(p, '/');
+        size_t seg_len = slash ? (size_t)(slash - p) : strlen(p);
+        if (seg_len == 0) return -1;
+        if (cur_len + 1u + seg_len >= sizeof(cur)) return -1;
+        cur[cur_len] = '/';
+        memcpy(cur + cur_len + 1u, p, seg_len);
+        cur_len += 1u + seg_len;
+        cur[cur_len] = '\0';
+
+        struct stat st;
+        if (lstat(cur, &st) == 0) {
+            if (!S_ISDIR(st.st_mode)) return -1;
+        } else {
+            if (mkdir(cur, 0777) != 0) {
+                if (errno != EEXIST || lstat(cur, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                    return -1;
+                }
+            }
+            (void)chmod(cur, 0777);
+        }
+
+        if (!slash) break;
+        p = slash + 1;
+    }
+    return 0;
+}
+
+static FILE *open_file_nofollow(const char *path, mode_t mode) {
+    int flags = O_WRONLY | O_CREAT | O_TRUNC;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    int fd = open(path, flags, mode);
+    if (fd < 0) return NULL;
+    FILE *fp = fdopen(fd, "wb");
+    if (!fp) {
+        close(fd);
+        (void)unlink(path);
+        return NULL;
+    }
+    return fp;
+}
+
+static int has_meta_line_break(const char *s) {
+    if (!s) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '\n' || *p == '\r') return 1;
+    }
     return 0;
 }
 
@@ -449,7 +532,7 @@ int manager_zip_extract_to_dir(const char *zip_path,
         return -1;
     }
 
-    if (mkdir_p_777(dest_dir) != 0) {
+    if (ensure_base_dir_777(dest_dir) != 0) {
         free(cd_buf);
         free(io_buf);
         fclose(zf);
@@ -543,7 +626,7 @@ int manager_zip_extract_to_dir(const char *zip_path,
         }
 
         if (is_dir) {
-            if (mkdir_p_777(out_path) != 0) {
+            if (mkdir_rel_777(dest_dir, rel) != 0) {
                 set_err(err_buf, err_cap, "Failed creating extracted subdirectory");
                 rc = -1;
                 break;
@@ -570,12 +653,13 @@ int manager_zip_extract_to_dir(const char *zip_path,
         }
         total_uncomp += (uint64_t)uncomp_size;
 
-        /* Ensure parent directory exists with 0777 permissions. */
-        char *last_slash = strrchr(out_path, '/');
-        if (last_slash && last_slash != out_path) {
-            *last_slash = '\0';
-            int mk_rc = mkdir_p_777(out_path);
-            *last_slash = '/';
+        /* Ensure parent directory exists with 0777 permissions (lstat-checked
+         * strictly within dest_dir so symlinks cannot be traversed). */
+        char *rel_slash = strrchr(rel, '/');
+        if (rel_slash && rel_slash != rel) {
+            *rel_slash = '\0';
+            int mk_rc = mkdir_rel_777(dest_dir, rel);
+            *rel_slash = '/';
             if (mk_rc != 0) {
                 set_err(err_buf, err_cap, "Failed creating parent directory for extracted file");
                 rc = -1;
@@ -584,8 +668,8 @@ int manager_zip_extract_to_dir(const char *zip_path,
         }
 
         struct stat existing_st;
-        if (lstat(out_path, &existing_st) == 0 && S_ISLNK(existing_st.st_mode)) {
-            set_err(err_buf, err_cap, "Refusing to overwrite symlink during extraction");
+        if (lstat(out_path, &existing_st) == 0 && !S_ISREG(existing_st.st_mode)) {
+            set_err(err_buf, err_cap, "Refusing to overwrite non-regular entry during extraction");
             rc = -1;
             break;
         }
@@ -615,7 +699,7 @@ int manager_zip_extract_to_dir(const char *zip_path,
             break;
         }
 
-        FILE *out_fp = fopen(out_path, "wb");
+        FILE *out_fp = open_file_nofollow(out_path, 0777);
         if (!out_fp) {
             set_err(err_buf, err_cap, "Failed opening extracted output file");
             rc = -1;
@@ -655,7 +739,7 @@ int manager_zip_install_homebrew(const char *zip_path,
         return -1;
     }
 
-    if (mkdir_p_777(homebrew_root) != 0) {
+    if (ensure_base_dir_777(homebrew_root) != 0) {
         set_err(err_buf, err_cap, "Failed creating homebrew directory");
         return -1;
     }
@@ -700,6 +784,13 @@ int manager_zip_install_homebrew(const char *zip_path,
 
     /* Write nano_meta.txt into staging before atomic swap so installed_scan
      * immediately sees canonical metadata. */
+    if (has_meta_line_break(p->id) || has_meta_line_break(version) ||
+        has_meta_line_break(p->title_id) || has_meta_line_break(p->app_name) ||
+        has_meta_line_break(p->repo) || has_meta_line_break(p->sha256)) {
+        (void)remove_tree_safe(staging_dir, 0);
+        set_err(err_buf, err_cap, "Package metadata contains invalid control characters");
+        return -1;
+    }
     char meta_path[384];
     cn = snprintf(meta_path, sizeof(meta_path), "%s/sce_sys/nano_meta.txt", staging_dir);
     if (cn <= 0 || (size_t)cn >= sizeof(meta_path)) {
@@ -707,7 +798,7 @@ int manager_zip_install_homebrew(const char *zip_path,
         set_err(err_buf, err_cap, "Metadata path too long");
         return -1;
     }
-    FILE *mf = fopen(meta_path, "wb");
+    FILE *mf = open_file_nofollow(meta_path, 0644);
     if (!mf) {
         (void)remove_tree_safe(staging_dir, 0);
         set_err(err_buf, err_cap, "Failed writing package metadata");
@@ -723,7 +814,8 @@ int manager_zip_install_homebrew(const char *zip_path,
     }
     int mio_err = (mrc < 0 || ferror(mf) != 0);
     if (fflush(mf) != 0) mio_err = 1;
-    if (!mio_err && fsync(fileno(mf)) != 0) mio_err = 1;
+    if (!mio_err && fsync(fileno(mf)) != 0 &&
+        errno != EINVAL && errno != ENOTSUP && errno != EROFS) mio_err = 1;
     if (fclose(mf) != 0) mio_err = 1;
     if (mio_err) {
         (void)remove_tree_safe(staging_dir, 0);
@@ -753,9 +845,8 @@ int manager_zip_install_homebrew(const char *zip_path,
         return -1;
     }
 
-    if (had_existing) {
-        (void)remove_tree_safe(backup_dir, 0);
-    }
+    /* Always reclaim any backup_dir (including an orphan left by a prior crash). */
+    (void)remove_tree_safe(backup_dir, 0);
     (void)chmod(final_dir, 0777);
     return 0;
 }

@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 
-from profile_config import load_profile
+from profile_config import load_profile, validate_png_icon
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ICON0 = os.path.join(ROOT, "assets", "icon0.png")
@@ -82,6 +82,7 @@ def main(argv=None):
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
 
     if source.lower().endswith(".png"):
+        validate_png_icon(source)
         shutil.copyfile(source, output)
         print(f"Copied PNG icon asset from {os.path.relpath(source, ROOT)}:")
         print(f"  {os.path.relpath(output, ROOT)} ({os.path.getsize(output)} bytes)")

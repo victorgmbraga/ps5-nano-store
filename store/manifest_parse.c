@@ -40,6 +40,7 @@ static int parse_string_impl(JsonCursor *c, char *out, size_t out_cap, int allow
     c->p++;
 
     size_t len = 0;
+    int truncated = 0;
     while (c->p < c->end) {
         unsigned char ch = (unsigned char)*c->p++;
         if (ch == '"') {
@@ -79,28 +80,32 @@ static int parse_string_impl(JsonCursor *c, char *out, size_t out_cap, int allow
                     if (cp < 0x80u) {
                         decoded = (char)cp;
                     } else if (cp < 0x800u) {
-                        if (out) {
+                        if (out && !truncated) {
                             if (len + 2 < out_cap) {
                                 out[len++] = (char)(0xC0u | (cp >> 6));
                                 out[len++] = (char)(0x80u | (cp & 0x3Fu));
                             } else if (!allow_truncate) {
                                 return -1;
+                            } else {
+                                truncated = 1;
                             }
                         }
                         continue;
                     } else if (cp < 0x10000u) {
-                        if (out) {
+                        if (out && !truncated) {
                             if (len + 3 < out_cap) {
                                 out[len++] = (char)(0xE0u | (cp >> 12));
                                 out[len++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
                                 out[len++] = (char)(0x80u | (cp & 0x3Fu));
                             } else if (!allow_truncate) {
                                 return -1;
+                            } else {
+                                truncated = 1;
                             }
                         }
                         continue;
                     } else {
-                        if (out) {
+                        if (out && !truncated) {
                             if (len + 4 < out_cap) {
                                 out[len++] = (char)(0xF0u | (cp >> 18));
                                 out[len++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
@@ -108,6 +113,8 @@ static int parse_string_impl(JsonCursor *c, char *out, size_t out_cap, int allow
                                 out[len++] = (char)(0x80u | (cp & 0x3Fu));
                             } else if (!allow_truncate) {
                                 return -1;
+                            } else {
+                                truncated = 1;
                             }
                         }
                         continue;
@@ -117,14 +124,38 @@ static int parse_string_impl(JsonCursor *c, char *out, size_t out_cap, int allow
                 default:
                     return -1;
             }
-            if (out) {
+            if (out && !truncated) {
                 if (len + 1 < out_cap) out[len++] = decoded;
                 else if (!allow_truncate) return -1;
+                else truncated = 1;
+            }
+        } else if (ch >= 0x80u) {
+            /* Keep raw multi-byte UTF-8 sequences intact on buffer truncation. */
+            size_t seq_len = 1u;
+            if ((ch & 0xE0u) == 0xC0u) seq_len = 2u;
+            else if ((ch & 0xF0u) == 0xE0u) seq_len = 3u;
+            else if ((ch & 0xF8u) == 0xF0u) seq_len = 4u;
+            unsigned char seq[4];
+            seq[0] = ch;
+            size_t got = 1u;
+            while (got < seq_len && c->p < c->end && ((unsigned char)*c->p & 0xC0u) == 0x80u) {
+                seq[got++] = (unsigned char)*c->p++;
+            }
+            if (out && !truncated) {
+                if (len + got < out_cap) {
+                    memcpy(out + len, seq, got);
+                    len += got;
+                } else if (!allow_truncate) {
+                    return -1;
+                } else {
+                    truncated = 1;
+                }
             }
         } else {
-            if (out) {
+            if (out && !truncated) {
                 if (len + 1 < out_cap) out[len++] = (char)ch;
                 else if (!allow_truncate) return -1;
+                else truncated = 1;
             }
         }
     }
@@ -228,6 +259,14 @@ static int skip_value(JsonCursor *c, int depth) {
     if (c->end - c->p >= 5 && memcmp(c->p, "false", 5) == 0) { c->p += 5; return 0; }
     if (c->end - c->p >= 4 && memcmp(c->p, "null", 4) == 0) { c->p += 4; return 0; }
     return -1;
+}
+
+static int has_control_chars(const char *s) {
+    if (!s) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20u || *p == 0x7Fu) return 1;
+    }
+    return 0;
 }
 
 static int valid_slug(const char *s, size_t max_len) {
@@ -424,8 +463,10 @@ static int parse_profile_obj(JsonCursor *c,
         set_err(err_buf, err_cap, "Invalid variant_of in manifest");
         return -1;
     }
-    if (p->app_name[0] == '\0') {
-        set_err(err_buf, err_cap, "Missing app_name in manifest");
+    if (p->app_name[0] == '\0' || has_control_chars(p->app_name) ||
+        has_control_chars(p->author) || has_control_chars(p->summary) ||
+        has_control_chars(p->version) || has_control_chars(p->tag)) {
+        set_err(err_buf, err_cap, "Missing or invalid text field in manifest profile");
         return -1;
     }
     if (!valid_title_id(p->title_id)) {
@@ -574,8 +615,10 @@ static int parse_package_obj(JsonCursor *c,
         set_err(err_buf, err_cap, "Invalid package id in manifest");
         return -1;
     }
-    if (p->app_name[0] == '\0') {
-        set_err(err_buf, err_cap, "Missing app_name in package");
+    if (p->app_name[0] == '\0' || has_control_chars(p->app_name) ||
+        has_control_chars(p->author) || has_control_chars(p->summary) ||
+        has_control_chars(p->version) || has_control_chars(p->tag)) {
+        set_err(err_buf, err_cap, "Missing or invalid text field in manifest package");
         return -1;
     }
     if (!valid_title_id(p->title_id) ||
@@ -777,8 +820,14 @@ int manager_manifest_parse(const char *json,
         set_err(err_buf, err_cap, "Unsupported manifest schema");
         return -1;
     }
-    if (out->version[0] == '\0' || out->tag[0] == '\0') {
-        set_err(err_buf, err_cap, "Manifest missing version or tag");
+    if (out->version[0] == '\0' || out->tag[0] == '\0' ||
+        has_control_chars(out->version) || has_control_chars(out->tag) ||
+        has_control_chars(out->generated_at)) {
+        set_err(err_buf, err_cap, "Manifest missing or invalid version/tag");
+        return -1;
+    }
+    if (out->repo[0] != '\0' && !valid_repo_slug(out->repo)) {
+        set_err(err_buf, err_cap, "Invalid top-level repo in manifest");
         return -1;
     }
     if (out->profile_count == 0) {
@@ -1019,19 +1068,25 @@ size_t manager_json_escape(const char *src, char *dst, size_t dst_cap) {
             memcpy(dst + out, rep, rlen);
             out += rlen;
         } else if (*p >= 0x80u) {
-            /* Keep multi-byte UTF-8 sequences intact; never emit a split lead byte. */
-            size_t seq_len = 1u;
-            if ((*p & 0xE0u) == 0xC0u) seq_len = 2u;
+            /* Keep valid multi-byte UTF-8 sequences intact; replace invalid or
+             * truncated byte sequences with '?' so emitted JSON is always valid UTF-8. */
+            size_t seq_len = 0u;
+            if ((*p & 0xE0u) == 0xC0u && *p >= 0xC2u) seq_len = 2u;
             else if ((*p & 0xF0u) == 0xE0u) seq_len = 3u;
-            else if ((*p & 0xF8u) == 0xF0u) seq_len = 4u;
+            else if ((*p & 0xF8u) == 0xF0u && *p <= 0xF4u) seq_len = 4u;
             size_t avail = 1u;
             while (avail < seq_len && p[avail] != 0u && (p[avail] & 0xC0u) == 0x80u) {
                 avail++;
             }
-            if (out + avail >= dst_cap) break;
-            memcpy(dst + out, p, avail);
-            out += avail;
-            p += avail - 1u;
+            if (seq_len > 0u && avail == seq_len) {
+                if (out + seq_len >= dst_cap) break;
+                memcpy(dst + out, p, seq_len);
+                out += seq_len;
+                p += seq_len - 1u;
+            } else {
+                if (out + 1u >= dst_cap) break;
+                dst[out++] = '?';
+            }
         } else {
             if (out + 1 >= dst_cap) break;
             dst[out++] = (char)*p;

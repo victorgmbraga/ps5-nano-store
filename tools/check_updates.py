@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -30,7 +31,7 @@ def is_prerelease_tag(tag):
     return bool(RE_PRERELEASE_TAG.search(str(tag or "")))
 
 
-def _fetch_releases(repo, token="", per_page=30):
+def _fetch_releases(repo, token="", per_page=30, attempts=3):
     url = f"{GITHUB_API}/repos/{repo}/releases?per_page={per_page}"
     headers = {
         "Accept": "application/vnd.github+json",
@@ -38,9 +39,21 @@ def _fetch_releases(repo, token="", per_page=30):
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    last = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403, 404):
+                raise
+            last = exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last = exc
+        if attempt + 1 < attempts:
+            time.sleep(1 + attempt)
+    raise last
 
 
 def _extract_sha256(asset):
