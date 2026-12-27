@@ -319,7 +319,7 @@ int manager_enable_browser_fullscreen(void) {
                                 fs_err, sizeof(fs_err));
     free(elf_buf);
 
-    if (rc != 0) {
+    if (rc < 0) {
         installer_log("[WKMG] Browser fullscreen skipped (%s); continuing in normal window.\n",
                       fs_err[0] ? fs_err : "failed");
         return -1;

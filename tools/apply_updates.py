@@ -555,7 +555,7 @@ def main(argv=None):
                     "elf_size": inspected.get("elf_size", inspected.get("size", 0)),
                     "release_url": res["release_url"],
                 })
-            except (urllib.error.URLError, TimeoutError, ValueError, zipfile.BadZipFile, OSError, json.JSONDecodeError) as exc:
+            except (urllib.error.URLError, TimeoutError, ValueError, zipfile.BadZipFile, zlib.error, OSError, json.JSONDecodeError) as exc:
                 skipped_errors.append({"profile": label, "repo": repo, "error": str(exc)})
 
     if applied and not args.dry_run:

@@ -460,16 +460,20 @@ static void *batch_worker(void *arg) {
         }
     }
 
-    if (has_shortcuts) {
+    if (has_shortcuts && atomic_load(&g_manager_keep_running)) {
         /* Let the 202 JSON response flush to the browser before closing it so each
          * child installer ELF gets a fresh, uncontested PS5 browser session. */
         usleep(400000);
-        (void)wkal_close_browser();
-        (void)wkal_wait_browser_closed(6000u);
-        usleep(500000);
+        if (atomic_load(&g_manager_keep_running)) {
+            (void)wkal_close_browser();
+            (void)wkal_wait_browser_closed(6000u);
+        }
+        if (atomic_load(&g_manager_keep_running)) {
+            usleep(500000);
+        }
     }
 
-    if (manager_mkdir_p(MANAGER_TMP_DIR) != 0) {
+    if (atomic_load(&g_manager_keep_running) && manager_mkdir_p(MANAGER_TMP_DIR) != 0) {
         installer_log("[WKMG] Warning: mkdir %s failed\n", MANAGER_TMP_DIR);
     }
 
@@ -478,8 +482,13 @@ static void *batch_worker(void *arg) {
     size_t shortcuts_ok = 0;
     size_t packages_ok = 0;
     int self_updated = 0;
+    int aborted_shutdown = 0;
 
     for (size_t i = 0; i < args->count; i++) {
+        if (!atomic_load(&g_manager_keep_running)) {
+            aborted_shutdown = 1;
+            break;
+        }
         const ManagerProfile *p = &args->items[i];
         int is_pkg = (p->kind == MANAGER_KIND_HOMEBREW_ZIP);
         char err[160] = "";
@@ -504,6 +513,14 @@ static void *batch_worker(void *arg) {
                                         download_progress_cb, NULL,
                                         err, sizeof(err)) != 0) {
             installer_log("[WKMG] Download failed for %s: %s\n", p->id, err);
+            if (!atomic_load(&g_manager_keep_running)) {
+                aborted_shutdown = 1;
+                break;
+            }
+        } else if (!atomic_load(&g_manager_keep_running)) {
+            (void)remove(tmp_file);
+            aborted_shutdown = 1;
+            break;
         } else {
             pthread_mutex_lock(&g_lock);
             snprintf(g_job.stage, sizeof(g_job.stage), "verifying");
@@ -620,10 +637,31 @@ static void *batch_worker(void *arg) {
         }
         pthread_mutex_unlock(&g_lock);
 
+        if (!atomic_load(&g_manager_keep_running)) {
+            aborted_shutdown = 1;
+            break;
+        }
         if (!is_pkg && i + 1 < args->count) {
             (void)wkal_wait_browser_closed(8000u);
+            if (!atomic_load(&g_manager_keep_running)) {
+                aborted_shutdown = 1;
+                break;
+            }
             usleep(700000);
         }
+    }
+
+    if (aborted_shutdown || !atomic_load(&g_manager_keep_running)) {
+        pthread_mutex_lock(&g_lock);
+        g_job.running = 0;
+        snprintf(g_job.stage, sizeof(g_job.stage), "aborted");
+        snprintf(g_job.summary, sizeof(g_job.summary),
+                 "Operation interrupted by shutdown (%zu/%zu completed).",
+                 ok_count, args->count);
+        pthread_mutex_unlock(&g_lock);
+        free(args);
+        worker_done();
+        return NULL;
     }
 
     int home_reloaded = 0;

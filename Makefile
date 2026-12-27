@@ -122,7 +122,7 @@ $(PAYLOAD_BINS): $(PAYLOAD_DEPS_STAMP)
 	@test -s $@ || ./tools/download_deps.sh
 	@test -s $@
 
-$(PAYLOAD_LAUNCHER): $(PAYLOAD_BINS) $(PROFILE_HEADER) $(INSTALLER_COMMON)/inflate.c $(INSTALLER_COMMON)/inflate.h launcher/bootstrap.c launcher/runner.c launcher/runner_plan.c include/runner_plan.h launcher/shellcore_guard.c include/shellcore_guard.h launcher/shellui_hide.c launcher/shellui_hide_hooks.c launcher/shellui_hide_boot.S launcher/shellui_hide.ld include/shellui_hide.h include/shellui_hide_shared.h src/app_suppress.c include/app_suppress.h src/browser_close.c include/browser_close.h src/proc_find.c include/proc_find.h tools/build_launcher.sh $(wildcard third_party/ps5-elfldr/*.c third_party/ps5-elfldr/*.h)
+$(PAYLOAD_LAUNCHER): $(PAYLOAD_BINS) $(PROFILE_FILE) $(PROFILE_HEADER) $(INSTALLER_COMMON)/inflate.c $(INSTALLER_COMMON)/inflate.h launcher/bootstrap.c launcher/runner.c launcher/runner_plan.c include/runner_plan.h launcher/shellcore_guard.c include/shellcore_guard.h launcher/shellui_hide.c launcher/shellui_hide_hooks.c launcher/shellui_hide_boot.S launcher/shellui_hide.ld include/shellui_hide.h include/shellui_hide_shared.h src/app_suppress.c include/app_suppress.h src/browser_close.c include/browser_close.h src/proc_find.c include/proc_find.h tools/build_launcher.sh $(wildcard third_party/ps5-elfldr/*.c third_party/ps5-elfldr/*.h)
 	./tools/build_launcher.sh
 
 # Homescreen page: the profile's payload is embedded in the one-shot launcher,
@@ -228,7 +228,7 @@ $(STORE_FS_ELF): tools/download_browser_fullscreen.sh
 	./tools/download_browser_fullscreen.sh
 	@test -s $(STORE_FS_ELF)
 
-$(STORE_HTML_H): frontend/store/index.html $(wildcard assets/*.svg) tools/gen_store_assets.py $(STORE_CA_BUNDLE) $(STORE_FS_ELF)
+$(STORE_HTML_H): frontend/store/index.html $(wildcard assets/*.svg) $(wildcard profiles/*.json) tools/gen_store_assets.py $(STORE_CA_BUNDLE) $(STORE_FS_ELF)
 	@mkdir -p $(STORE_BUILD)
 	$(PYTHON) tools/gen_store_assets.py \
 	    --html-in frontend/store/index.html \

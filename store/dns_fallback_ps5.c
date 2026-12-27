@@ -5,6 +5,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <stdatomic.h>
@@ -65,7 +66,7 @@ static size_t collect_dns_servers(struct in_addr *servers, size_t cap) {
         if (sceNetCtlGetInfo(codes[i], info) != 0) continue;
         info[sizeof(info) - 1] = '\0';
         struct in_addr a;
-        if (inet_aton(info, &a)) {
+        if (inet_pton(AF_INET, info, &a) == 1) {
             add_unique_server(servers, &count, cap, a);
         }
     }
@@ -83,6 +84,7 @@ static int query_server(const char *host, struct in_addr server, uint32_t *addr_
 
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) return -1;
+    (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
 
     struct timeval timeout = { DNS_FALLBACK_TIMEOUT_SEC, 0 };
     struct sockaddr_in addr;
@@ -143,7 +145,7 @@ int __wrap_getaddrinfo(const char *node, const char *service,
         return rc;
     }
     struct in_addr numeric;
-    if (inet_aton(node, &numeric) || strchr(node, ':') != NULL) return rc;
+    if (inet_pton(AF_INET, node, &numeric) == 1 || strchr(node, ':') != NULL) return rc;
 
     char ip[INET_ADDRSTRLEN];
     if (direct_lookup(node, ip, sizeof(ip)) != 0) return rc;

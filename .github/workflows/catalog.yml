@@ -56,9 +56,22 @@ jobs:
           fi
 
           existing_arg=()
-          if gh release download catalog -p manifest.json -O existing_manifest.json 2>/dev/null; then
+          if gh release view catalog >/dev/null 2>&1; then
+            downloaded="false"
+            for attempt in 1 2 3; do
+              if gh release download catalog -p manifest.json -O existing_manifest.json --clobber; then
+                downloaded="true"
+                break
+              fi
+              echo "Warning: catalog manifest.json download failed (attempt $attempt/3); retrying..." >&2
+              sleep $((attempt * 2))
+            done
+            if [[ "$downloaded" != "true" ]] || [[ ! -s existing_manifest.json ]]; then
+              echo "Error: catalog release exists but failed to download existing manifest.json; aborting." >&2
+              exit 1
+            fi
             existing_arg=(--existing-manifest existing_manifest.json)
-          elif gh release download -p manifest.json -O existing_manifest.json 2>/dev/null; then
+          elif gh release download -p manifest.json -O existing_manifest.json --clobber 2>/dev/null; then
             existing_arg=(--existing-manifest existing_manifest.json)
           fi
 
@@ -105,7 +118,11 @@ jobs:
           key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh') }}
 
       - name: Run offline and native helper tests
-        run: make test test-native
+        run: |
+          for s in build_release.sh tools/*.sh; do bash -n "$s"; done
+          python3 -m py_compile tools/*.py
+          node --check frontend/autoloader/app.js
+          make test test-native
 
       - name: Set up Docker Buildx
         if: needs.plan.outputs.profiles != ''

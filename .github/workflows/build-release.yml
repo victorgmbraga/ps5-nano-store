@@ -172,7 +172,11 @@ jobs:
           key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh', 'tools/download_browser_fullscreen.sh') }}
 
       - name: Run offline and native helper tests
-        run: make test test-native
+        run: |
+          for s in build_release.sh tools/*.sh; do bash -n "$s"; done
+          python3 -m py_compile tools/*.py
+          node --check frontend/autoloader/app.js
+          make test test-native
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

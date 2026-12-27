@@ -424,10 +424,16 @@ static void test_request_parsers(void) {
     elen = manager_json_escape("abc\xc3\xb6", tiny6, sizeof(tiny6));
     assert(elen == 5 && strcmp(tiny6, "abc\xc3\xb6") == 0);
 
-    /* Invalid/truncated UTF-8 bytes must be replaced with '?' so JSON stays valid UTF-8 */
-    char sanitized[32];
+    /* Invalid/truncated/overlong/surrogate/>U+10FFFF UTF-8 bytes must be replaced with '?' */
+    char sanitized[64];
     elen = manager_json_escape("ok\xFF\xC3x", sanitized, sizeof(sanitized));
     assert(strcmp(sanitized, "ok??x") == 0 && elen == 5);
+    /* Overlong 3-byte (E0 80 80), UTF-16 surrogate (ED A0 80), overlong 4-byte (F0 80 80 80),
+     * >U+10FFFF (F4 90 80 80) must all be rejected; valid € (E2 82 AC) and 🚀 (F0 9F 9A 80) kept. */
+    elen = manager_json_escape("\xE0\x80\x80\xED\xA0\x80\xF0\x80\x80\x80\xF4\x90\x80\x80", sanitized, sizeof(sanitized));
+    assert(strcmp(sanitized, "??????????????") == 0 && elen == 14);
+    elen = manager_json_escape("\xE2\x82\xAC\xF0\x9F\x9A\x80", sanitized, sizeof(sanitized));
+    assert(strcmp(sanitized, "\xE2\x82\xAC\xF0\x9F\x9A\x80") == 0 && elen == 7);
 }
 
 static void test_installed_scan_and_planning(const char *tmpdir, const ManagerManifest *m) {

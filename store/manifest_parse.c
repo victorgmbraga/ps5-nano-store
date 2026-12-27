@@ -1068,8 +1068,9 @@ size_t manager_json_escape(const char *src, char *dst, size_t dst_cap) {
             memcpy(dst + out, rep, rlen);
             out += rlen;
         } else if (*p >= 0x80u) {
-            /* Keep valid multi-byte UTF-8 sequences intact; replace invalid or
-             * truncated byte sequences with '?' so emitted JSON is always valid UTF-8. */
+            /* Keep RFC 3629 valid multi-byte UTF-8 sequences intact; replace
+             * invalid, overlong, surrogate, >U+10FFFF, or truncated bytes with
+             * '?' so emitted JSON is always valid UTF-8. */
             size_t seq_len = 0u;
             if ((*p & 0xE0u) == 0xC0u && *p >= 0xC2u) seq_len = 2u;
             else if ((*p & 0xF0u) == 0xE0u) seq_len = 3u;
@@ -1078,7 +1079,19 @@ size_t manager_json_escape(const char *src, char *dst, size_t dst_cap) {
             while (avail < seq_len && p[avail] != 0u && (p[avail] & 0xC0u) == 0x80u) {
                 avail++;
             }
-            if (seq_len > 0u && avail == seq_len) {
+            int valid_seq = (seq_len > 0u && avail == seq_len);
+            if (valid_seq && seq_len == 3u) {
+                if ((*p == 0xE0u && p[1] < 0xA0u) ||
+                    (*p == 0xEDu && p[1] >= 0xA0u)) {
+                    valid_seq = 0;
+                }
+            } else if (valid_seq && seq_len == 4u) {
+                if ((*p == 0xF0u && p[1] < 0x90u) ||
+                    (*p == 0xF4u && p[1] >= 0x90u)) {
+                    valid_seq = 0;
+                }
+            }
+            if (valid_seq) {
                 if (out + seq_len >= dst_cap) break;
                 memcpy(dst + out, p, seq_len);
                 out += seq_len;
