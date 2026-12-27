@@ -35,8 +35,10 @@ def main():
             "-o",
             bin_path,
         ]
+        work = os.path.join(tmp, "work")
+        os.makedirs(work)
         subprocess.run(cmd, check=True)
-        subprocess.run([bin_path], check=True)
+        subprocess.run([bin_path, work], check=True)
 
     print("App suppression checks passed: ENOTDIR blocker, existing-app replacement, symlink refusal and safe release.")
     return 0

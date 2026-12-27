@@ -108,13 +108,17 @@ int main(int argc, char **argv) {
         char shell_unsafe[1024];
         char outside[1024];
         char evil_link[1024];
+        char unsafe_db[1024];
         mkpath(shell_unsafe, sizeof(shell_unsafe), root, "/unsafe-shell");
         mkpath(outside, sizeof(outside), root, "/unsafe-shell/outside.txt");
         mkpath(evil_link, sizeof(evil_link), root, "/unsafe-shell/appcache/evil_link.bin");
+        mkpath(unsafe_db, sizeof(unsafe_db), root, "/unsafe-shell/appcache/ApplicationCache.db");
 
         assert(installer_clear_origin_appcache(shell_unsafe, 18185) == -1);
         assert_file_content(outside, "do-not-delete");
         assert(path_is_symlink(evil_link));
+        /* ApplicationCache.db itself must never be unlinked via DeletedCacheResources. */
+        assert(path_exists(unsafe_db));
     }
 
     /* 6. Symlinks at shell, appcache, or ApplicationCache.db are refused. */

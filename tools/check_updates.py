@@ -23,13 +23,14 @@ RE_VERSIONED_ASSET = re.compile(
     r"^(?P<prefix>.+?[-_])(?P<v>v?)\d+(?:\.\d+)*(?:[-._A-Za-z0-9]*)?(?P<ext>\.[^.]+)$"
 )
 RE_PRERELEASE_TAG = re.compile(r"(?:^|[-._\d])(?:alpha|beta|rc|pre|dev)(?:$|[-._\d])", re.IGNORECASE)
+RE_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def is_prerelease_tag(tag):
     return bool(RE_PRERELEASE_TAG.search(str(tag or "")))
 
 
-def _fetch_releases(repo, token="", per_page=10):
+def _fetch_releases(repo, token="", per_page=30):
     url = f"{GITHUB_API}/repos/{repo}/releases?per_page={per_page}"
     headers = {
         "Accept": "application/vnd.github+json",
@@ -44,8 +45,10 @@ def _fetch_releases(repo, token="", per_page=10):
 
 def _extract_sha256(asset):
     digest = str(asset.get("digest") or "").strip().lower()
-    if digest.startswith("sha256:") and len(digest) == 71:
-        return digest.split(":", 1)[1]
+    if digest.startswith("sha256:"):
+        hex_part = digest.split(":", 1)[1]
+        if RE_HEX64.match(hex_part):
+            return hex_part
     return ""
 
 

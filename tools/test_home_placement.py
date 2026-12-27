@@ -54,6 +54,17 @@ def create_fixture_dbs(app_db_path, info_db_path):
             deeplinkUri TEXT,
             hubAppUri TEXT
         );
+        -- Secondary user table without a matching tbl_concepticoninfo_* table
+        CREATE TABLE tbl_iconinfo_0395971801 (
+            titleId TEXT PRIMARY KEY,
+            dispLocation INT,
+            visible INT,
+            pinnedStatus INT,
+            lastAccessIndex INT,
+            deeplinkUri TEXT,
+            hubAppUri TEXT,
+            localConceptId TEXT
+        );
         """
     )
 
@@ -111,6 +122,12 @@ def create_fixture_dbs(app_db_path, info_db_path):
         [
             ("NPXS40047", 146, 1, None, 2, "", "pshome:gamestore", "cid:local:NPXS40047"),
             ("PPSA21564", 138, 1, None, 1585, "psgm:play?id=PPSA21564", "pshome:gamehub?titleId=PPSA21564", "cid:scp:000000000098a0fc"),
+            ("WKKS00001", 188, 1, None, 1000, "http://127.0.0.1:18182/app/index.html", "psmediahub:main?titleId=WKKS00001", "cid:local:WKKS00001"),
+        ],
+    )
+    con.executemany(
+        "INSERT INTO tbl_iconinfo_0395971801 VALUES (?,?,?,?,?,?,?,?)",
+        [
             ("WKKS00001", 188, 1, None, 1000, "http://127.0.0.1:18182/app/index.html", "psmediahub:main?titleId=WKKS00001", "cid:local:WKKS00001"),
         ],
     )
@@ -184,6 +201,11 @@ def verify_fixture_dbs(app_db_path, info_db_path):
         "SELECT dispLocation, visible, hubAppUri FROM tbl_iconinfo_0395971800 WHERE titleId='WKKS00001'"
     ).fetchone()
     assert ic == (138, 1, "pshome:gamehub?titleId=WKKS00001"), ic
+
+    ic2 = con.execute(
+        "SELECT dispLocation, visible, hubAppUri FROM tbl_iconinfo_0395971801 WHERE titleId='WKKS00001'"
+    ).fetchone()
+    assert ic2 == (138, 1, "pshome:gamehub?titleId=WKKS00001"), ic2
 
     ci = con.execute(
         "SELECT dispLocation, validFlag, hubAppUri FROM tbl_concepticoninfo_0395971800 WHERE primaryTitleId='WKKS00001'"
@@ -292,7 +314,9 @@ def main():
             home_dir = os.path.join(tmp, "home")
             valid_asi = os.path.join(home_dir, "179a0cd8", "nobackup", "rnps", "NPXS40002", "asi_sqlite.db")
             skip_asi = os.path.join(home_dir, "not-hex", "nobackup", "rnps", "NPXS40002", "asi_sqlite.db")
-            for asi_path in (valid_asi, skip_asi):
+            sym_target_asi = os.path.join(tmp, "outside_asi.db")
+            sym_asi = os.path.join(home_dir, "deadbeef", "nobackup", "rnps", "NPXS40002", "asi_sqlite.db")
+            for asi_path in (valid_asi, skip_asi, sym_target_asi):
                 os.makedirs(os.path.dirname(asi_path), exist_ok=True)
                 con_asi = sqlite3.connect(asi_path)
                 con_asi.execute("CREATE TABLE table_key_value (key TEXT PRIMARY KEY, value TEXT);")
@@ -306,6 +330,8 @@ def main():
                 )
                 con_asi.commit()
                 con_asi.close()
+            os.makedirs(os.path.dirname(sym_asi), exist_ok=True)
+            os.symlink(sym_target_asi, sym_asi)
 
             create_fixture_dbs(app_db, info_db)
             subprocess.run([db_bin, app_db, info_db, home_dir], check=True)
@@ -320,6 +346,11 @@ def main():
             skip_keys = [r[0] for r in con_s.execute("SELECT key FROM table_key_value ORDER BY key")]
             con_s.close()
             assert len(skip_keys) == 3, f"non-hex user dir should be skipped: {skip_keys}"
+
+            con_sym = sqlite3.connect(sym_target_asi)
+            sym_keys = [r[0] for r in con_sym.execute("SELECT key FROM table_key_value ORDER BY key")]
+            con_sym.close()
+            assert len(sym_keys) == 3, f"symlinked asi_sqlite.db must be skipped: {sym_keys}"
 
             print("Home placement checks passed: pure helpers + live SQLite app.db/appinfo.db/asi_sqlite.db fixtures.")
         else:

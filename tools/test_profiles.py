@@ -522,6 +522,36 @@ def main():
             "invalid title_id",
         )
         expect_profile_error(
+            lambda: profile_config.load_profile(write_variant("bad_npxs_tid.json", lambda d: d.update(title_id="NPXS40002")), env={}),
+            "system NPXS title_id on shortcut",
+        )
+        expect_profile_error(
+            lambda: profile_config.load_profile(
+                write_variant("bad_suppress_npxs.json", lambda d: d.update(suppress_app_ids=["NPXS40002"])),
+                env={},
+            ),
+            "suppress_app_ids targeting system NPXS title_id",
+        )
+        expect_profile_error(
+            lambda: profile_config.load_profile(
+                write_variant(
+                    "bad_tag_slash.json",
+                    lambda d: d.update(
+                        payload={
+                            "name": "badtag",
+                            "process_name": "badtag.elf",
+                            "repo": "example/badtag",
+                            "tag": "v1/../../evil",
+                            "asset": "badtag.elf",
+                            "sha256": "a" * 64,
+                        }
+                    ),
+                ),
+                env={},
+            ),
+            "slash/traversal in payload tag",
+        )
+        expect_profile_error(
             lambda: profile_config.load_profile(write_variant("bad_port.json", lambda d: d.update(port=80)), env={}),
             "privileged port",
         )
@@ -653,6 +683,15 @@ def main():
         expect_profile_error(
             lambda: profile_config.validate_all_profiles(col_dir),
             "PS5 Nano JB port collision",
+        )
+
+        store_port_col = json.loads(json.dumps(custom_data))
+        store_port_col["port"] = 18199
+        with open(os.path.join(col_dir, "a.json"), "w", encoding="utf-8") as f:
+            json.dump(store_port_col, f)
+        expect_profile_error(
+            lambda: profile_config.validate_all_profiles(col_dir),
+            "PS5 Nano Store HTTP port 18199 collision",
         )
 
         # Duplicate port across two profiles
@@ -1090,6 +1129,27 @@ def main():
             build_type="stable", env={"CUSTOM_VERSION": "cache-test"}, all_tags=["v1"], head_tags=[], git_hash="abc1234", dirty=False
         )
         require(custom_ver["full"] == "2-cache-test", f"unexpected custom version: {custom_ver}")
+
+        # C header escaping in gen_version.header_text
+        tricky_ver = gen_version.get_version_info(
+            build_type="stable", env={"CUSTOM_VERSION": 'q"b\\n\n'}, all_tags=["v1"], head_tags=[], git_hash="abc1234", dirty=False
+        )
+        vh = gen_version.header_text(tricky_ver)
+        require(r'#define WKAL_FULL_VERSION "2-q\"b\\n"' in vh, f"unexpected escaped version header:\n{vh}")
+
+        # Non-hex sha256 digest in GitHub API response must be ignored safely
+        require(check_updates._extract_sha256({"digest": "sha256:" + "z" * 64}) == "", "non-hex digest must be rejected")
+        require(check_updates._extract_sha256({"digest": "sha256:" + "A" * 64}) == "a" * 64, "valid hex digest failed")
+
+        # HTTP downgrade redirect in apply_updates must be refused
+        redir_blocked = False
+        try:
+            apply_updates._HttpsOnlyRedirectHandler().redirect_request(
+                None, None, 302, "Found", {}, "http://evil.example/payload.elf"
+            )
+        except ValueError:
+            redir_blocked = True
+        require(redir_blocked, "non-HTTPS redirect must be rejected by apply_updates")
 
     print("Profile checks passed: validation, PNG icons, update checker, upstream isolation, custom shortcut staging and collision guards.")
 

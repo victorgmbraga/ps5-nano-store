@@ -144,9 +144,13 @@ registry: version page
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
 	$(PYTHON) tools/gen_file_registry.py $(STAGE) $(word 1,$(REGISTRY)) $(word 2,$(REGISTRY))
 
-$(SQLITE_C) $(SQLITE_H): tools/download_sqlite.sh
+$(SQLITE_C): tools/download_sqlite.sh
 	./tools/download_sqlite.sh
 	@test -s $(SQLITE_C) && test -s $(SQLITE_H)
+
+$(SQLITE_H): $(SQLITE_C)
+	@test -s $@ || ./tools/download_sqlite.sh
+	@test -s $@
 
 $(SQLITE_OBJ): $(SQLITE_C) $(SQLITE_H)
 	@mkdir -p $(dir $@)
@@ -223,9 +227,27 @@ $(STORE_FS_ELF): tools/download_browser_fullscreen.sh
 	./tools/download_browser_fullscreen.sh
 	@test -s $(STORE_FS_ELF)
 
-$(STORE_HTML_H) $(STORE_CA_H) $(STORE_FS_H): frontend/store/index.html $(wildcard assets/*.svg) tools/gen_store_assets.py $(STORE_CA_BUNDLE) $(STORE_FS_ELF)
+$(STORE_HTML_H): frontend/store/index.html $(wildcard assets/*.svg) tools/gen_store_assets.py $(STORE_CA_BUNDLE) $(STORE_FS_ELF)
 	@mkdir -p $(STORE_BUILD)
 	$(PYTHON) tools/gen_store_assets.py \
+	    --html-in frontend/store/index.html \
+	    --html-out $(STORE_HTML_H) \
+	    --ca-in $(STORE_CA_BUNDLE) \
+	    --ca-out $(STORE_CA_H) \
+	    --fs-elf $(STORE_FS_ELF) \
+	    --fs-out $(STORE_FS_H)
+
+$(STORE_CA_H): $(STORE_HTML_H)
+	@test -s $@ || $(PYTHON) tools/gen_store_assets.py \
+	    --html-in frontend/store/index.html \
+	    --html-out $(STORE_HTML_H) \
+	    --ca-in $(STORE_CA_BUNDLE) \
+	    --ca-out $(STORE_CA_H) \
+	    --fs-elf $(STORE_FS_ELF) \
+	    --fs-out $(STORE_FS_H)
+
+$(STORE_FS_H): $(STORE_CA_H)
+	@test -s $@ || $(PYTHON) tools/gen_store_assets.py \
 	    --html-in frontend/store/index.html \
 	    --html-out $(STORE_HTML_H) \
 	    --ca-in $(STORE_CA_BUNDLE) \
@@ -246,6 +268,6 @@ dev: page
 clean:
 	rm -rf $(STAGE) build/autoloader build/launcher $(STORE_BUILD)
 	rm -f $(ELF) $(STORE_ELF) build/deps/nano-store/store.elf build/deps/nano-store/.deps.stamp $(REGISTRY) $(SQLITE_OBJ) include/wkali_version.h $(PROFILE_HEADER) $(PROFILE_MK) \
-	      assets/param.json $(ICONS) frontend/installer-page/logo.svg $(PAYLOAD_LAUNCHER)
+	      assets/param.json $(ICONS) frontend/installer-page/logo.svg $(PAYLOAD_LAUNCHER) build/deps/*/*-launcher.elf
 
 .PHONY: all store manager profile version version-header print-version test test-native icons payload-deps page registry dev clean

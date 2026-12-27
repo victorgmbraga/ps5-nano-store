@@ -10,6 +10,7 @@
  */
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <microhttpd.h>
 #include <netinet/in.h>
 #include <signal.h>
@@ -51,7 +52,7 @@ static pid_t find_pid(const char *name) {
     size_t buf_size;
     uint8_t *buf;
 
-    if (sysctl(mib, 4, 0, &buf_size, 0, 0)) {
+    if (sysctl(mib, 4, 0, &buf_size, 0, 0) || buf_size == 0) {
         installer_log("[WKALI] sysctl failed\n");
         return -1;
     }
@@ -73,11 +74,13 @@ static pid_t find_pid(const char *name) {
      * are ABI-specific; re-check if the kernel struct ever changes. */
     uint8_t *end = buf + buf_size;
     for (uint8_t *ptr = buf; (size_t)(end - ptr) >= 467u;) {
-        int ki_structsize = *(int *)ptr;
+        int ki_structsize = 0;
+        memcpy(&ki_structsize, ptr, sizeof(ki_structsize));
         if (ki_structsize < 467 || (size_t)ki_structsize > (size_t)(end - ptr)) {
             break;
         }
-        pid_t ki_pid = *(pid_t *)&ptr[72];
+        pid_t ki_pid = 0;
+        memcpy(&ki_pid, ptr + 72, sizeof(ki_pid));
         char *ki_tdname = (char *)&ptr[447];
 
         if (strncmp(name, ki_tdname, 20) == 0 && ki_pid != mypid) {
@@ -91,7 +94,7 @@ static pid_t find_pid(const char *name) {
 }
 
 /* PS5 System Calls (Internal) */
-extern int sceNetCtlInit();
+extern int sceNetCtlInit(void);
 extern int sceUserServiceInitialize(void *);
 
 __attribute__((used)) volatile const char wkali_version_sig[] =
@@ -103,10 +106,13 @@ int main(void) {
 
     syscall(SYS_thr_set_name, -1, WKALI_THREAD_NAME);
 
-    /* Kill previous installer instances */
-    while ((pid = find_pid(WKALI_THREAD_NAME)) > 0) {
-        if (kill(pid, SIGKILL)) {
-            installer_log("[WKALI] kill failed\n");
+    /* Kill previous installer instances (bounded retries; ignore ESRCH races) */
+    for (int tries = 0; tries < 10 && (pid = find_pid(WKALI_THREAD_NAME)) > 0; tries++) {
+        if (kill(pid, SIGKILL) != 0) {
+            if (errno == ESRCH) {
+                continue;
+            }
+            installer_log("[WKALI] kill failed (errno=%d)\n", errno);
             return EXIT_FAILURE;
         }
         sleep(1);

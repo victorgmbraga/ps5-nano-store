@@ -26,6 +26,7 @@
     return new Promise(function (resolve) {
       var settled = false;
       var timer = null;
+      var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
       function finish(alive) {
         if (settled) return;
         settled = true;
@@ -35,10 +36,15 @@
         resolve(alive);
       }
       if (typeof setTimeout === 'function') {
-        timer = setTimeout(function () { finish(false); }, WEB_UI_PROBE_TIMEOUT_MS);
+        timer = setTimeout(function () {
+          if (ctrl) { try { ctrl.abort(); } catch (_) {} }
+          finish(false);
+        }, WEB_UI_PROBE_TIMEOUT_MS);
       }
       try {
-        fetch(probeUrl, { mode: 'no-cors', cache: 'no-store' })
+        var opts = { mode: 'no-cors', cache: 'no-store' };
+        if (ctrl) opts.signal = ctrl.signal;
+        fetch(probeUrl, opts)
           .then(function () { finish(true); })
           .catch(function () { finish(false); });
       } catch (_) {

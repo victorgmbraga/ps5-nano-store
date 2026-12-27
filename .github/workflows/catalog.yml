@@ -27,6 +27,7 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       profiles: ${{ steps.plan.outputs.profiles }}
       removed: ${{ steps.plan.outputs.removed }}
@@ -75,6 +76,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.needs_publish == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -89,6 +91,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
+      - name: Cache downloaded payloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/*/*.elf
+            build/deps/*/*.sha256
+            build/deps/sqlite/sqlite3.c
+            build/deps/sqlite/sqlite3.h
+            !build/deps/*/*-launcher.elf
+            !build/deps/nano-store/store.elf
+          key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh') }}
 
       - name: Run offline and native helper tests
         run: make test test-native
@@ -107,19 +121,6 @@ jobs:
           load: true
           cache-from: type=gha,scope=ps5-sdk-tls
           cache-to: type=gha,mode=max,scope=ps5-sdk-tls
-
-      - name: Cache downloaded payloads
-        if: needs.plan.outputs.profiles != ''
-        uses: actions/cache@v4
-        with:
-          path: |
-            build/deps/*/*.elf
-            build/deps/*/*.sha256
-            build/deps/sqlite/sqlite3.c
-            build/deps/sqlite/sqlite3.h
-            !build/deps/*/*-launcher.elf
-            !build/deps/nano-store/store.elf
-          key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh') }}
 
       - name: Build updated catalog ELFs
         env:

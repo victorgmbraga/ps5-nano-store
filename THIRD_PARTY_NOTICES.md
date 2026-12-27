@@ -92,12 +92,6 @@ Build profiles under `profiles/*.json` download pinned, unmodified upstream ELF 
 - **Upstream & Corresponding Source:** [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) (pinned tag in `profiles/ps5upload.json`)
 - **License:** `GPL-3.0`
 
-## Native PS5 Homebrew Packages (Downloaded Directly by Nano Store)
-
-### `prosperostore` (`profiles/prosperostore.json`)
-- **Upstream & Corresponding Source:** [darkxex/ProsperoStore](https://github.com/darkxex/ProsperoStore) (pinned tag and SHA-256 in `profiles/prosperostore.json`, downloaded directly from upstream GitHub Releases and extracted to `/data/homebrew/PPSA99000`)
-- **License:** `GPL-3.0`
-
 ### `pswloader` (`profiles/pswloader.json`) — Noncommercial Notice
 - **Upstream:** [mr-Native/PSWloader](https://github.com/mr-Native/PSWloader) (pinned tag in `profiles/pswloader.json`)
 - **License:** **`PolyForm-Noncommercial-1.0.0`** — <https://polyformproject.org/licenses/noncommercial/1.0.0>
@@ -108,6 +102,12 @@ Required Notice: Copyright (c) 2026, the authors of PSWloader (https://github.co
 ```
 
 > **Note:** `PSWloader.elf` is **not** licensed under GPL-3.0 and is restricted to **noncommercial use** under the PolyForm Noncommercial License 1.0.0. In the compiled `nano-store-pswloader_*.elf` release binary, `PSWloader.elf` is bundled unmodified as an independent executable aggregate spawned in a separate OS process, separate from the GPL-3.0 installer and launcher components.
+
+## Native PS5 Homebrew Packages (Downloaded Directly by Nano Store)
+
+### `prosperostore` (`profiles/prosperostore.json`)
+- **Upstream & Corresponding Source:** [darkxex/ProsperoStore](https://github.com/darkxex/ProsperoStore) (pinned tag and SHA-256 in `profiles/prosperostore.json`, downloaded directly from upstream GitHub Releases and extracted to `/data/homebrew/PPSA99000`)
+- **License:** `GPL-3.0`
 
 ## Trademarks
 

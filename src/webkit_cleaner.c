@@ -54,11 +54,17 @@ static int join_path(char *out, size_t out_size, const char *dir,
     return 0;
 }
 
-/* Accept only a single flat filename inside appcache/ (no slashes, no dot-dirs). */
+/* Accept only a single flat resource filename inside appcache/ (no slashes,
+ * no dot-dirs, and never the active ApplicationCache SQLite files themselves). */
 static int is_safe_flat_filename(const char *name) {
     if (!name || name[0] == '\0')
         return 0;
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+        return 0;
+    if (strcmp(name, "ApplicationCache.db") == 0 ||
+        strcmp(name, "ApplicationCache.db-wal") == 0 ||
+        strcmp(name, "ApplicationCache.db-shm") == 0 ||
+        strcmp(name, "ApplicationCache.db-journal") == 0)
         return 0;
     for (const char *p = name; *p; p++) {
         if (*p == '/' || *p == '\\')
@@ -189,6 +195,7 @@ static int cleanup_deleted_resources(sqlite3 *db, const char *appcache_dir,
     size_t done_count = 0;
     size_t done_cap = 0;
     int had_file_err = 0;
+    int alloc_err = 0;
 
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         sqlite3_int64 row_id = sqlite3_column_int64(st, 0);
@@ -219,7 +226,7 @@ static int cleanup_deleted_resources(sqlite3 *db, const char *appcache_dir,
                 sqlite3_int64 *nb = (sqlite3_int64 *)realloc(
                     done_ids, ncap * sizeof(*done_ids));
                 if (!nb) {
-                    had_file_err = 1;
+                    alloc_err = 1;
                     break;
                 }
                 done_ids = nb;
@@ -230,6 +237,11 @@ static int cleanup_deleted_resources(sqlite3 *db, const char *appcache_dir,
     }
 
     int fin_rc = sqlite3_finalize(st);
+    if (alloc_err) {
+        free(done_ids);
+        *out_sqlite_rc = SQLITE_NOMEM;
+        return -1;
+    }
     if (rc != SQLITE_DONE) {
         free(done_ids);
         *out_sqlite_rc = rc;

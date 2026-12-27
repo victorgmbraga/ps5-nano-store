@@ -17,12 +17,15 @@
   }
   var fw = match ? parseFloat(match[1]) : 0;
 
-  if (match && (fw < 3.00 || fw > 13.60)) {
+  if (match && !(fw >= 3.00 && fw <= 13.60)) {
     document.getElementById('status').textContent = 'Unsupported firmware ' + match[1] + '.';
     return;
   }
 
-  fetch(base + '__complete__').then(function (r) { return r.text(); }).then(function (marker) {
+  fetch(base + '__complete__').then(function (r) {
+    if (r && r.ok === false) throw new Error('HTTP ' + r.status);
+    return r.text();
+  }).then(function (marker) {
     if (marker.trim() !== version) throw new Error('Cache incomplete');
     var target = base + 'index.html';
     if (fwArg) target += '?fw=' + encodeURIComponent(fwArg);

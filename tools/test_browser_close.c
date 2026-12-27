@@ -19,6 +19,7 @@ static int load_module_ret = 42;
 static char last_module_path[256];
 
 static int user_init_calls = 0;
+static int fg_user_rc = 0;
 static int fg_user_value = 0x10000001;
 static int initial_user_value = 0x20000002;
 
@@ -101,7 +102,7 @@ int sceUserServiceInitialize(const void *params) {
 
 int sceUserServiceGetForegroundUser(int *userId) {
     *userId = fg_user_value;
-    return 0;
+    return fg_user_rc;
 }
 
 int sceUserServiceGetInitialUser(int *userId) {
@@ -116,6 +117,7 @@ static void reset_state(void) {
     load_module_ret = 42;
     last_module_path[0] = '\0';
     user_init_calls = 0;
+    fg_user_rc = 0;
     fg_user_value = 0x10000001;
     initial_user_value = 0x20000002;
     ui_init_calls = 0;
@@ -156,9 +158,17 @@ int main(void) {
     assert(last_param.size == sizeof(TestUriParam));
     assert(last_param.userId == 0x10000001u);
 
-    /* 3. Foreground user 0 falls back to initial user. */
+    /* 3. Foreground user 0 or API error falls back to initial user. */
     reset_state();
     fg_user_value = 0;
+    add_proc((int)sizeof(struct kinfo_proc), "SceNKWebProcess");
+    assert(wkal_close_browser() == 0);
+    assert(ui_launch_calls == 1);
+    assert(last_param.userId == 0x20000002u);
+
+    reset_state();
+    fg_user_rc = -1;
+    fg_user_value = 0x77777777;
     add_proc((int)sizeof(struct kinfo_proc), "SceNKWebProcess");
     assert(wkal_close_browser() == 0);
     assert(ui_launch_calls == 1);

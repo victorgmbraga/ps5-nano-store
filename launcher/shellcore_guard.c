@@ -283,6 +283,10 @@ static pid_t scg_find_shellcore_pid(void) {
   if (sysctl(mib, 4, NULL, &sz, NULL, 0) != 0 || sz == 0) {
     return -1;
   }
+  size_t extra = sz / 4u + 4096u;
+  if (sz <= SIZE_MAX - extra) {
+    sz += extra;
+  }
   uint8_t *buf = malloc(sz);
   if (!buf) {
     return -1;
@@ -320,6 +324,10 @@ static int scg_find_exec_range(pid_t pid, uintptr_t base,
   size_t sz = 0;
   if (sysctl(mib, 4, NULL, &sz, NULL, 0) != 0 || sz == 0) {
     return -1;
+  }
+  size_t extra = sz / 4u + 4096u;
+  if (sz <= SIZE_MAX - extra) {
+    sz += extra;
   }
   uint8_t *buf = malloc(sz);
   if (!buf) {

@@ -80,6 +80,28 @@ def build_zip_fixtures(tmp):
     with open(mismatch_zip, "wb") as f:
         f.write(mraw)
 
+    # 8. Unix FIFO special file zip
+    fifo_zip = os.path.join(tmp, "fifo.zip")
+    with zipfile.ZipFile(fifo_zip, "w") as zf:
+        zi = zipfile.ZipInfo("PPSA99000/pipe")
+        zi.create_system = 3
+        zi.external_attr = (0o010644 << 16)
+        zf.writestr(zi, b"")
+
+    # 9. LFH compression method mismatch vs central directory
+    lfh_zip = os.path.join(tmp, "lfh_method_mismatch.zip")
+    with zipfile.ZipFile(lfh_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("PPSA99000/eboot.bin", b"LFH_METHOD_MISMATCH")
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+    with open(lfh_zip, "rb") as f:
+        lraw = bytearray(f.read())
+    lfh_idx = lraw.find(b"PK\x03\x04")
+    assert lfh_idx != -1
+    # Overwrite LFH compression method (offset +8) to 8 (DEFLATE) while CD says 0 (STORED)
+    lraw[lfh_idx + 8 : lfh_idx + 10] = (8).to_bytes(2, "little")
+    with open(lfh_zip, "wb") as f:
+        f.write(lraw)
+
 
 def main():
     sources = [

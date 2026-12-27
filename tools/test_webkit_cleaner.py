@@ -256,6 +256,7 @@ def main():
         con = sqlite3.connect(db_unsafe)
         con.execute("UPDATE CacheResourceData SET path='../outside.txt' WHERE id=3")
         con.execute("INSERT INTO DeletedCacheResources (path) VALUES ('evil_link.bin')")
+        con.execute("INSERT INTO DeletedCacheResources (path) VALUES ('ApplicationCache.db')")
         con.commit()
         con.close()
 

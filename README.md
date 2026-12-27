@@ -247,7 +247,7 @@ The installer self-heals once, silently (`?retry=1` loop guard): it closes the b
 <details>
 <summary><b>How are payload versions and the catalog managed?</b></summary>
 
-Each utility profile in `profiles/*.json` pins an exact upstream release tag and SHA-256 digest, checked weekly in CI by `tools/check_updates.py`. Utility shortcuts are released separately from **Nano Store**:
+Each utility profile in `profiles/*.json` pins an exact upstream release tag and SHA-256 digest, checked daily in CI by `tools/apply_updates.py` (using `tools/check_updates.py`). Utility shortcuts are released separately from **Nano Store**:
 
 - Changing or adding a profile (`profiles/*.json`) or its icon (`assets/*.svg`) triggers `.github/workflows/catalog.yml`. It rebuilds **only** the affected apps with their own upstream version (e.g. `nano-store-elfldr_v0.28.elf`), merges `manifest.json` and `icons.json` into the [`catalog`](https://github.com/victorgmbraga/ps5-nano-store/releases/tag/catalog) release, and deletes superseded ELFs, **without** a new `vN` Store release.
 - New Store releases (`v3`, `v4`, …) happen only when Store code/UI (`store/`, `frontend/store/`) or the shared installer/launcher engine changes. Engine changes rebuild the catalog ELFs while keeping per-app versions; **Nano Store** detects these rebuilds through the ELF SHA-256 recorded in `nano_meta.txt`.

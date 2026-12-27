@@ -23,6 +23,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       BUILD_TYPE: ${{ inputs.prerelease && 'pre-release' || 'stable' }}
       CUSTOM_VERSION: ${{ inputs.custom_version }}
@@ -105,6 +106,11 @@ jobs:
             fi
             mark_latest="false"
           else
+            profile_kind="$(PROFILE="$target" python3 tools/profile_config.py --get kind)"
+            if [[ "$profile_kind" != "shortcut" ]]; then
+              echo "Error: Profile '$target' is a '$profile_kind' package, not a standalone shortcut ELF." >&2
+              exit 1
+            fi
             profile_id="$(PROFILE="$target" python3 tools/profile_config.py --get id)"
             profiles="$profile_id"
             build_store="false"
@@ -141,6 +147,18 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Cache downloaded payloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/*/*.elf
+            build/deps/*/*.sha256
+            build/deps/sqlite/sqlite3.c
+            build/deps/sqlite/sqlite3.h
+            !build/deps/*/*-launcher.elf
+            !build/deps/nano-store/store.elf
+          key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh', 'tools/download_browser_fullscreen.sh') }}
+
       - name: Run offline and native helper tests
         run: make test test-native
 
@@ -156,18 +174,6 @@ jobs:
           load: true
           cache-from: type=gha,scope=ps5-sdk-tls
           cache-to: type=gha,mode=max,scope=ps5-sdk-tls
-
-      - name: Cache downloaded payloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            build/deps/*/*.elf
-            build/deps/*/*.sha256
-            build/deps/sqlite/sqlite3.c
-            build/deps/sqlite/sqlite3.h
-            !build/deps/*/*-launcher.elf
-            !build/deps/nano-store/store.elf
-          key: payload-deps-${{ hashFiles('profiles/*.json', 'tools/download_sqlite.sh', 'tools/download_browser_fullscreen.sh') }}
 
       - name: Build Installer ELFs
         env:
@@ -253,6 +259,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -318,6 +325,13 @@ jobs:
               has_pswloader="true"
             fi
           done < release-assets/manifest.tsv
+          if [[ -s release-assets/catalog.tsv ]]; then
+            while IFS=$'\t' read -r _cprofile _cname _ctid _cver _celf; do
+              if [[ "$_cprofile" == "pswloader" ]]; then
+                has_pswloader="true"
+              fi
+            done < release-assets/catalog.tsv
+          fi
 
           if [[ "${#elf_files[@]}" -eq 0 ]]; then
             echo "Error: release-assets listed no files." >&2

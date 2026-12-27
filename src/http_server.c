@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <unistd.h>
 #include <microhttpd.h>
 
 #include "wkali.h"
@@ -73,16 +74,33 @@ static int action_route(const char *url) {
 
 static void write_nano_install_meta(void) {
     char path[256];
-    snprintf(path, sizeof(path), "/user/app/%s/sce_sys/nano_meta.txt", WKAL_TITLE_ID);
-    FILE *f = fopen(path, "wb");
-    if (!f)
+    char tmp_path[272];
+    int pn = snprintf(path, sizeof(path), "/user/app/%s/sce_sys/nano_meta.txt", WKAL_TITLE_ID);
+    if (pn <= 0 || (size_t)pn >= sizeof(path))
         return;
-    fprintf(f, "profile=%s\nversion=%s\ntitle_id=%s\napp_name=%s\nrepo=victorgmbraga/ps5-nano-store\n",
-            WKAL_PROFILE_ID, WKAL_FULL_VERSION, WKAL_TITLE_ID, WKAL_APP_NAME);
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp_path))
+        return;
+    FILE *f = fopen(tmp_path, "wb");
+    if (!f) {
+        installer_log("[WKALI] Warning: unable to open %s for writing\n", tmp_path);
+        return;
+    }
+    int rc = fprintf(f, "profile=%s\nversion=%s\ntitle_id=%s\napp_name=%s\nrepo=victorgmbraga/ps5-nano-store\n",
+                     WKAL_PROFILE_ID, WKAL_FULL_VERSION, WKAL_TITLE_ID, WKAL_APP_NAME);
 #if WKAL_HAS_SUPPRESS_APP_IDS
-    fprintf(f, "suppress_app_ids=%s\n", WKAL_SUPPRESS_APP_IDS);
+    if (rc >= 0) {
+        rc = fprintf(f, "suppress_app_ids=%s\n", WKAL_SUPPRESS_APP_IDS);
+    }
 #endif
-    fclose(f);
+    int io_err = (rc < 0 || ferror(f) != 0);
+    if (fflush(f) != 0) io_err = 1;
+    if (!io_err && fsync(fileno(f)) != 0) io_err = 1;
+    if (fclose(f) != 0) io_err = 1;
+    if (io_err || rename(tmp_path, path) != 0) {
+        (void)unlink(tmp_path);
+        installer_log("[WKALI] Warning: failed writing %s\n", path);
+    }
 }
 
 static const FileEntry *registry_lookup(const char *url) {
@@ -213,13 +231,13 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                 }
 #endif
                 installer_log("[WKALI] App installed. Stopping server...\n");
+                atomic_store(&install_completed, 1);
+                atomic_store(&http_keep_running, 0);
                 resp = MHD_create_response_from_buffer(strlen("OK"), (void *)"OK",
                                                        MHD_RESPMEM_PERSISTENT);
                 if (!resp) return MHD_NO;
                 MHD_add_response_header(resp, "Content-Type", "text/plain");
                 http_status = MHD_HTTP_OK;
-                atomic_store(&install_completed, 1);
-                atomic_store(&http_keep_running, 0);
             } else {
                 atomic_store(&install_in_progress, 0);
                 installer_log("[WKALI] App install failed (%d). Staying up.\n", err);
@@ -289,7 +307,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                 unsigned long destlen = entry->orig_size;
                 unsigned long sourcelen = entry->size;
                 int err = puff(decompressed, &destlen, entry->data, &sourcelen);
-                if (err != 0) {
+                if (err != 0 || destlen != entry->orig_size) {
                     free(decompressed);
                     const char *bad = "500 Inflate Error\n";
                     resp = MHD_create_response_from_buffer(strlen(bad),

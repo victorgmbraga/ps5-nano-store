@@ -29,6 +29,7 @@ import re
 import shlex
 import struct
 import sys
+import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFILES_DIR = os.path.join(REPO, "profiles")
@@ -54,6 +55,7 @@ RESERVED_UPSTREAM_PORTS = {
     18181: "upstream ps5-webkit-autoloader",
     18180: "ps5-webkit-remote-loader",
     18182: "PS5 Nano JB (victorgmbraga/ps5-nano-jb)",
+    18199: "PS5 Nano Store HTTP server",
 }
 
 RE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -320,9 +322,20 @@ def _normalize_payload(raw_payload, idx, profile_id, app_name, deps_dir, base_di
             )
         if not RE_REPO.match(payload_repo):
             raise ProfileError(f"Invalid {label}.repo {payload_repo!r}; expected 'owner/repo'")
-        if RE_CONTROL.search(payload_tag) or " " in payload_tag:
+        if (
+            RE_CONTROL.search(payload_tag)
+            or any(ch in payload_tag for ch in (" ", "/", "\\", "?", "#"))
+            or ".." in payload_tag
+        ):
             raise ProfileError(f"Invalid {label}.tag {payload_tag!r}")
-        if not payload_asset or "/" in payload_asset or "\\" in payload_asset or payload_asset in (".", ".."):
+        if (
+            not payload_asset
+            or "/" in payload_asset
+            or "\\" in payload_asset
+            or ".." in payload_asset
+            or payload_asset in (".", "..")
+            or RE_CONTROL.search(payload_asset)
+        ):
             raise ProfileError(f"Invalid {label}.asset {payload_asset!r}")
         if archive_member:
             if not payload_asset.lower().endswith(".zip"):
@@ -436,6 +449,10 @@ def _parse_suppress_app_ids(raw_ids, own_title_id, profile_id):
             raise ProfileError(
                 f"Profile {profile_id!r} suppress_app_ids cannot target reserved {tid} ({RESERVED_UPSTREAM_TITLE_IDS[tid]})"
             )
+        if tid.startswith("NPXS"):
+            raise ProfileError(
+                f"Profile {profile_id!r} suppress_app_ids cannot target PS5 system title {tid}"
+            )
         if tid not in seen:
             seen.add(tid)
             out.append(tid)
@@ -452,7 +469,12 @@ def _normalize_package(raw_pkg, profile_id, app_name, title_id):
         raise ProfileError(f"Invalid package.repo {repo!r}; expected 'owner/repo'")
 
     tag = str(raw_pkg.get("tag") or "").strip()
-    if not tag or RE_CONTROL.search(tag) or " " in tag:
+    if (
+        not tag
+        or RE_CONTROL.search(tag)
+        or any(ch in tag for ch in (" ", "/", "\\", "?", "#"))
+        or ".." in tag
+    ):
         raise ProfileError(f"Invalid package.tag {tag!r}")
 
     asset = str(raw_pkg.get("asset") or "").strip()
@@ -558,6 +580,8 @@ def load_profile(profile_spec=None, env=None):
     title_id = str(env.get("TITLE_ID") or raw.get("title_id", "")).strip()
     if not RE_TITLE_ID.match(title_id):
         raise ProfileError(f"Invalid title_id {title_id!r}; expected 9 uppercase alphanumeric chars (e.g. WKKS00001)")
+    if title_id.startswith("NPXS"):
+        raise ProfileError(f"Profile {profile_id!r} cannot use system title_id {title_id}")
 
     icon_rel = str(env.get("ICON_PATH") or raw.get("icon") or "assets/icon.svg").strip()
     icon_path = _resolve_repo_path(icon_rel, base_dir)
@@ -815,9 +839,20 @@ def write_if_changed(path, data):
                 return False
     except OSError:
         pass
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(data)
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".tmp-", dir=parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     return True
 
 

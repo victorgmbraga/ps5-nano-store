@@ -354,7 +354,8 @@ static int extract_deflated_file(FILE *zf,
     int prc = puff(out_buf, &dest_len, in_buf, &src_len);
     free(in_buf);
 
-    if (prc != 0 || dest_len != (unsigned long)uncomp_size) {
+    if (prc != 0 || dest_len != (unsigned long)uncomp_size ||
+        src_len != (unsigned long)comp_size) {
         free(out_buf);
         set_err(err_buf, err_cap, "DEFLATE decompression failed");
         return -1;
@@ -503,10 +504,15 @@ int manager_zip_extract_to_dir(const char *zip_path,
             rc = -1;
             break;
         }
-        /* Reject Unix symlinks (S_IFLNK = 0120000). */
+        /* Reject Unix symlinks and special files (FIFO, char/block devices, sockets). */
         uint32_t unix_type = (ext_attr >> 16) & 0170000u;
         if (unix_type == 0120000u) {
             set_err(err_buf, err_cap, "ZIP archive contains disallowed symlink");
+            rc = -1;
+            break;
+        }
+        if (unix_type != 0u && unix_type != 0100000u && unix_type != 0040000u) {
+            set_err(err_buf, err_cap, "ZIP archive contains disallowed special file");
             rc = -1;
             break;
         }
@@ -521,6 +527,11 @@ int manager_zip_extract_to_dir(const char *zip_path,
         }
         if (sres == 1) {
             continue; /* Top-level root directory itself */
+        }
+        if (unix_type == 0040000u && !is_dir) {
+            set_err(err_buf, err_cap, "ZIP directory entry missing trailing slash");
+            rc = -1;
+            break;
         }
 
         char out_path[512];
@@ -551,6 +562,7 @@ int manager_zip_extract_to_dir(const char *zip_path,
             break;
         }
         if (uncomp_size > ZIP_MAX_ENTRY_UNCOMP ||
+            comp_size > ZIP_MAX_ENTRY_UNCOMP + 65536u ||
             total_uncomp + (uint64_t)uncomp_size > ZIP_MAX_TOTAL_UNCOMP) {
             set_err(err_buf, err_cap, "ZIP uncompressed size exceeds safety cap");
             rc = -1;
@@ -585,6 +597,11 @@ int manager_zip_extract_to_dir(const char *zip_path,
             fread(lfh, 1, sizeof(lfh), zf) != sizeof(lfh) ||
             rd_u32(lfh) != ZIP_SIG_LFH) {
             set_err(err_buf, err_cap, "Invalid ZIP local file header");
+            rc = -1;
+            break;
+        }
+        if (rd_u16(lfh + 8) != method) {
+            set_err(err_buf, err_cap, "ZIP local header compression method mismatch");
             rc = -1;
             break;
         }
@@ -666,14 +683,16 @@ int manager_zip_install_homebrew(const char *zip_path,
     /* Verify required native PS5 homebrew files exist inside staging. */
     char check_path[384];
     struct stat st;
-    snprintf(check_path, sizeof(check_path), "%s/eboot.bin", staging_dir);
-    if (lstat(check_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+    int cn = snprintf(check_path, sizeof(check_path), "%s/eboot.bin", staging_dir);
+    if (cn <= 0 || (size_t)cn >= sizeof(check_path) ||
+        lstat(check_path, &st) != 0 || !S_ISREG(st.st_mode)) {
         (void)remove_tree_safe(staging_dir, 0);
         set_err(err_buf, err_cap, "Extracted archive missing eboot.bin");
         return -1;
     }
-    snprintf(check_path, sizeof(check_path), "%s/sce_sys/param.json", staging_dir);
-    if (lstat(check_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+    cn = snprintf(check_path, sizeof(check_path), "%s/sce_sys/param.json", staging_dir);
+    if (cn <= 0 || (size_t)cn >= sizeof(check_path) ||
+        lstat(check_path, &st) != 0 || !S_ISREG(st.st_mode)) {
         (void)remove_tree_safe(staging_dir, 0);
         set_err(err_buf, err_cap, "Extracted archive missing sce_sys/param.json");
         return -1;
@@ -682,7 +701,12 @@ int manager_zip_install_homebrew(const char *zip_path,
     /* Write nano_meta.txt into staging before atomic swap so installed_scan
      * immediately sees canonical metadata. */
     char meta_path[384];
-    snprintf(meta_path, sizeof(meta_path), "%s/sce_sys/nano_meta.txt", staging_dir);
+    cn = snprintf(meta_path, sizeof(meta_path), "%s/sce_sys/nano_meta.txt", staging_dir);
+    if (cn <= 0 || (size_t)cn >= sizeof(meta_path)) {
+        (void)remove_tree_safe(staging_dir, 0);
+        set_err(err_buf, err_cap, "Metadata path too long");
+        return -1;
+    }
     FILE *mf = fopen(meta_path, "wb");
     if (!mf) {
         (void)remove_tree_safe(staging_dir, 0);
@@ -697,7 +721,11 @@ int manager_zip_install_homebrew(const char *zip_path,
     if (mrc >= 0 && p->sha256[0] != '\0') {
         mrc = fprintf(mf, "sha256=%s\n", p->sha256);
     }
-    if (fclose(mf) != 0 || mrc < 0) {
+    int mio_err = (mrc < 0 || ferror(mf) != 0);
+    if (fflush(mf) != 0) mio_err = 1;
+    if (!mio_err && fsync(fileno(mf)) != 0) mio_err = 1;
+    if (fclose(mf) != 0) mio_err = 1;
+    if (mio_err) {
         (void)remove_tree_safe(staging_dir, 0);
         set_err(err_buf, err_cap, "Failed finalizing package metadata");
         return -1;

@@ -215,7 +215,7 @@ def build_manifest(
                 and f"/releases/download/{catalog_tag}/" in str(prev.get("url") or "")
             ):
                 obsolete_catalog_elfs.append(prev["elf"])
-        elif prev and prev.get("elf") and prev.get("sha256") and prev.get("url"):
+        elif prev and prev.get("elf") and prev.get("sha256") and prev.get("url") and prev.get("size") is not None:
             elf_name = prev["elf"]
             size = int(prev["size"])
             digest = prev["sha256"]
@@ -283,7 +283,9 @@ def build_manifest(
     package_entries = []
     for p in package_profiles:
         pkg = p["package"]
-        target_ver = p.get("app_version") or pkg["tag"].lstrip("vV")
+        raw_tag = str(pkg["tag"] or "")
+        fallback_ver = raw_tag[1:] if len(raw_tag) > 1 and raw_tag[0] in ("v", "V") and raw_tag[1].isdigit() else raw_tag
+        target_ver = p.get("app_version") or fallback_ver
         package_entries.append(
             {
                 "id": p["id"],

@@ -13,6 +13,8 @@ on:
       - 'third_party/**'
       - 'tools/**'
       - '!tools/test_*'
+      - '!tools/check_updates.py'
+      - '!tools/apply_updates.py'
       - 'Makefile'
       - 'Dockerfile.sdk'
       - 'build_release.sh'

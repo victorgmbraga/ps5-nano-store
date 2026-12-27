@@ -34,7 +34,7 @@ static int parse_hex4(const char *s, unsigned int *out) {
     return 0;
 }
 
-static int parse_string(JsonCursor *c, char *out, size_t out_cap) {
+static int parse_string_impl(JsonCursor *c, char *out, size_t out_cap, int allow_truncate) {
     skip_ws(c);
     if (c->p >= c->end || *c->p != '"') return -1;
     c->p++;
@@ -65,19 +65,50 @@ static int parse_string(JsonCursor *c, char *out, size_t out_cap) {
                     unsigned int cp = 0;
                     if (parse_hex4(c->p, &cp) != 0) return -1;
                     c->p += 4;
+                    if (cp == 0u) return -1; /* Disallow embedded NUL */
+                    if (cp >= 0xDC00u && cp <= 0xDFFFu) return -1; /* Lone low surrogate */
+                    if (cp >= 0xD800u && cp <= 0xDBFFu) {
+                        /* Decode UTF-16 surrogate pair into scalar Unicode codepoint. */
+                        if (c->end - c->p < 6 || c->p[0] != '\\' || c->p[1] != 'u') return -1;
+                        unsigned int low = 0;
+                        if (parse_hex4(c->p + 2, &low) != 0) return -1;
+                        if (low < 0xDC00u || low > 0xDFFFu) return -1;
+                        c->p += 6;
+                        cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                    }
                     if (cp < 0x80u) {
                         decoded = (char)cp;
                     } else if (cp < 0x800u) {
-                        if (out && len + 2 < out_cap) {
-                            out[len++] = (char)(0xC0u | (cp >> 6));
-                            out[len++] = (char)(0x80u | (cp & 0x3Fu));
+                        if (out) {
+                            if (len + 2 < out_cap) {
+                                out[len++] = (char)(0xC0u | (cp >> 6));
+                                out[len++] = (char)(0x80u | (cp & 0x3Fu));
+                            } else if (!allow_truncate) {
+                                return -1;
+                            }
+                        }
+                        continue;
+                    } else if (cp < 0x10000u) {
+                        if (out) {
+                            if (len + 3 < out_cap) {
+                                out[len++] = (char)(0xE0u | (cp >> 12));
+                                out[len++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+                                out[len++] = (char)(0x80u | (cp & 0x3Fu));
+                            } else if (!allow_truncate) {
+                                return -1;
+                            }
                         }
                         continue;
                     } else {
-                        if (out && len + 3 < out_cap) {
-                            out[len++] = (char)(0xE0u | (cp >> 12));
-                            out[len++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
-                            out[len++] = (char)(0x80u | (cp & 0x3Fu));
+                        if (out) {
+                            if (len + 4 < out_cap) {
+                                out[len++] = (char)(0xF0u | (cp >> 18));
+                                out[len++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+                                out[len++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+                                out[len++] = (char)(0x80u | (cp & 0x3Fu));
+                            } else if (!allow_truncate) {
+                                return -1;
+                            }
                         }
                         continue;
                     }
@@ -86,12 +117,26 @@ static int parse_string(JsonCursor *c, char *out, size_t out_cap) {
                 default:
                     return -1;
             }
-            if (out && len + 1 < out_cap) out[len++] = decoded;
+            if (out) {
+                if (len + 1 < out_cap) out[len++] = decoded;
+                else if (!allow_truncate) return -1;
+            }
         } else {
-            if (out && len + 1 < out_cap) out[len++] = (char)ch;
+            if (out) {
+                if (len + 1 < out_cap) out[len++] = (char)ch;
+                else if (!allow_truncate) return -1;
+            }
         }
     }
     return -1;
+}
+
+static int parse_string(JsonCursor *c, char *out, size_t out_cap) {
+    return parse_string_impl(c, out, out_cap, 1);
+}
+
+static int parse_string_exact(JsonCursor *c, char *out, size_t out_cap) {
+    return parse_string_impl(c, out, out_cap, 0);
 }
 
 static int parse_uint64(JsonCursor *c, uint64_t *out) {
@@ -203,6 +248,7 @@ static int valid_title_id(const char *s) {
         unsigned char ch = (unsigned char)s[i];
         if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))) return 0;
     }
+    if (strncmp(s, "NPXS", 4) == 0) return 0;
     if (strcmp(s, "WKAL00001") == 0 || strcmp(s, "WKRL00001") == 0) return 0;
     return 1;
 }
@@ -304,7 +350,7 @@ static int parse_profile_obj(JsonCursor *c,
 
     for (;;) {
         char key[48];
-        if (parse_string(c, key, sizeof(key)) != 0) {
+        if (parse_string_exact(c, key, sizeof(key)) != 0) {
             set_err(err_buf, err_cap, "Malformed key in profile");
             return -1;
         }
@@ -317,43 +363,43 @@ static int parse_profile_obj(JsonCursor *c,
 
         int rc = 0;
         if (strcmp(key, "id") == 0) {
-            rc = parse_string(c, p->id, sizeof(p->id));
+            rc = parse_string_exact(c, p->id, sizeof(p->id));
         } else if (strcmp(key, "variant_of") == 0) {
-            rc = parse_string(c, p->variant_of, sizeof(p->variant_of));
+            rc = parse_string_exact(c, p->variant_of, sizeof(p->variant_of));
         } else if (strcmp(key, "app_name") == 0) {
             rc = parse_string(c, p->app_name, sizeof(p->app_name));
         } else if (strcmp(key, "author") == 0) {
             rc = parse_string(c, p->author, sizeof(p->author));
         } else if (strcmp(key, "title_id") == 0) {
-            rc = parse_string(c, p->title_id, sizeof(p->title_id));
+            rc = parse_string_exact(c, p->title_id, sizeof(p->title_id));
         } else if (strcmp(key, "port") == 0) {
             uint64_t v = 0;
             rc = parse_uint64(c, &v);
             if (rc == 0) p->port = (v <= 65535u) ? (int)v : 0;
         } else if (strcmp(key, "thread_name") == 0) {
-            rc = parse_string(c, p->thread_name, sizeof(p->thread_name));
+            rc = parse_string_exact(c, p->thread_name, sizeof(p->thread_name));
         } else if (strcmp(key, "placement") == 0) {
-            rc = parse_string(c, p->placement, sizeof(p->placement));
+            rc = parse_string_exact(c, p->placement, sizeof(p->placement));
         } else if (strcmp(key, "hide_after_launch") == 0) {
             rc = parse_bool(c, &p->hide_after_launch);
         } else if (strcmp(key, "summary") == 0) {
             rc = parse_string(c, p->summary, sizeof(p->summary));
         } else if (strcmp(key, "elf") == 0) {
-            rc = parse_string(c, p->elf, sizeof(p->elf));
+            rc = parse_string_exact(c, p->elf, sizeof(p->elf));
         } else if (strcmp(key, "sha256") == 0) {
-            rc = parse_string(c, p->sha256, sizeof(p->sha256));
+            rc = parse_string_exact(c, p->sha256, sizeof(p->sha256));
         } else if (strcmp(key, "size") == 0) {
             uint64_t v = 0;
             rc = parse_uint64(c, &v);
-            if (rc == 0) p->size = (size_t)v;
+            if (rc == 0) p->size = (v <= MANAGER_MAX_ELF_SIZE) ? (size_t)v : 0;
         } else if (strcmp(key, "url") == 0) {
-            rc = parse_string(c, p->url, sizeof(p->url));
+            rc = parse_string_exact(c, p->url, sizeof(p->url));
         } else if (strcmp(key, "version") == 0) {
-            rc = parse_string(c, p->version, sizeof(p->version));
+            rc = parse_string_exact(c, p->version, sizeof(p->version));
         } else if (strcmp(key, "tag") == 0) {
-            rc = parse_string(c, p->tag, sizeof(p->tag));
+            rc = parse_string_exact(c, p->tag, sizeof(p->tag));
         } else if (strcmp(key, "repo") == 0) {
-            rc = parse_string(c, p->repo, sizeof(p->repo));
+            rc = parse_string_exact(c, p->repo, sizeof(p->repo));
         } else {
             rc = skip_value(c, 0);
         }
@@ -391,6 +437,10 @@ static int parse_profile_obj(JsonCursor *c,
         set_err(err_buf, err_cap, "Invalid or reserved port in manifest");
         return -1;
     }
+    if (p->repo[0] != '\0' && !valid_repo_slug(p->repo)) {
+        set_err(err_buf, err_cap, "Invalid repo in manifest");
+        return -1;
+    }
     if (!valid_elf_filename(p->elf)) {
         set_err(err_buf, err_cap, "Invalid elf filename in manifest");
         return -1;
@@ -409,7 +459,13 @@ static int parse_profile_obj(JsonCursor *c,
     }
     if (allowed_url_prefix && allowed_url_prefix[0] != '\0') {
         size_t plen = strlen(allowed_url_prefix);
-        if (strncmp(p->url, allowed_url_prefix, plen) != 0) {
+        size_t ulen = strlen(p->url);
+        size_t elen = strlen(p->elf);
+        if (strncmp(p->url, allowed_url_prefix, plen) != 0 ||
+            ulen <= plen + elen + 1u ||
+            p->url[ulen - elen - 1u] != '/' ||
+            strcmp(p->url + ulen - elen, p->elf) != 0 ||
+            memchr(p->url + plen, '/', ulen - elen - 1u - plen) != NULL) {
             set_err(err_buf, err_cap, "Profile download URL rejected by allow-list");
             return -1;
         }
@@ -447,7 +503,7 @@ static int parse_package_obj(JsonCursor *c,
 
     for (;;) {
         char key[48];
-        if (parse_string(c, key, sizeof(key)) != 0) {
+        if (parse_string_exact(c, key, sizeof(key)) != 0) {
             set_err(err_buf, err_cap, "Malformed key in package");
             return -1;
         }
@@ -460,40 +516,40 @@ static int parse_package_obj(JsonCursor *c,
 
         int rc = 0;
         if (strcmp(key, "id") == 0) {
-            rc = parse_string(c, p->id, sizeof(p->id));
+            rc = parse_string_exact(c, p->id, sizeof(p->id));
         } else if (strcmp(key, "kind") == 0) {
-            rc = parse_string(c, kind_str, sizeof(kind_str));
+            rc = parse_string_exact(c, kind_str, sizeof(kind_str));
         } else if (strcmp(key, "app_name") == 0) {
             rc = parse_string(c, p->app_name, sizeof(p->app_name));
         } else if (strcmp(key, "author") == 0) {
             rc = parse_string(c, p->author, sizeof(p->author));
         } else if (strcmp(key, "title_id") == 0) {
-            rc = parse_string(c, p->title_id, sizeof(p->title_id));
+            rc = parse_string_exact(c, p->title_id, sizeof(p->title_id));
         } else if (strcmp(key, "placement") == 0) {
-            rc = parse_string(c, p->placement, sizeof(p->placement));
+            rc = parse_string_exact(c, p->placement, sizeof(p->placement));
         } else if (strcmp(key, "summary") == 0) {
             rc = parse_string(c, p->summary, sizeof(p->summary));
         } else if (strcmp(key, "asset") == 0) {
-            rc = parse_string(c, p->elf, sizeof(p->elf));
+            rc = parse_string_exact(c, p->elf, sizeof(p->elf));
         } else if (strcmp(key, "sha256") == 0) {
-            rc = parse_string(c, p->sha256, sizeof(p->sha256));
+            rc = parse_string_exact(c, p->sha256, sizeof(p->sha256));
         } else if (strcmp(key, "size") == 0) {
             uint64_t v = 0;
             rc = parse_uint64(c, &v);
-            if (rc == 0) p->size = (size_t)v;
+            if (rc == 0) p->size = (v <= MANAGER_MAX_ZIP_SIZE) ? (size_t)v : 0;
         } else if (strcmp(key, "url") == 0) {
-            rc = parse_string(c, p->url, sizeof(p->url));
+            rc = parse_string_exact(c, p->url, sizeof(p->url));
         } else if (strcmp(key, "install_dir") == 0) {
-            rc = parse_string(c, p->install_dir, sizeof(p->install_dir));
+            rc = parse_string_exact(c, p->install_dir, sizeof(p->install_dir));
         } else if (strcmp(key, "zip_root") == 0) {
             has_zip_root = 1;
-            rc = parse_string(c, p->zip_root, sizeof(p->zip_root));
+            rc = parse_string_exact(c, p->zip_root, sizeof(p->zip_root));
         } else if (strcmp(key, "version") == 0) {
-            rc = parse_string(c, p->version, sizeof(p->version));
+            rc = parse_string_exact(c, p->version, sizeof(p->version));
         } else if (strcmp(key, "tag") == 0) {
-            rc = parse_string(c, p->tag, sizeof(p->tag));
+            rc = parse_string_exact(c, p->tag, sizeof(p->tag));
         } else if (strcmp(key, "repo") == 0) {
-            rc = parse_string(c, p->repo, sizeof(p->repo));
+            rc = parse_string_exact(c, p->repo, sizeof(p->repo));
         } else {
             rc = skip_value(c, 0);
         }
@@ -612,7 +668,7 @@ int manager_manifest_parse(const char *json,
 
     for (;;) {
         char key[48];
-        if (parse_string(&c, key, sizeof(key)) != 0) {
+        if (parse_string_exact(&c, key, sizeof(key)) != 0) {
             set_err(err_buf, err_cap, "Malformed key in manifest");
             return -1;
         }
@@ -627,15 +683,15 @@ int manager_manifest_parse(const char *json,
         if (strcmp(key, "schema") == 0) {
             uint64_t v = 0;
             rc = parse_uint64(&c, &v);
-            if (rc == 0) out->schema = (int)v;
+            if (rc == 0) out->schema = (v <= 1000u) ? (int)v : -1;
         } else if (strcmp(key, "version") == 0) {
-            rc = parse_string(&c, out->version, sizeof(out->version));
+            rc = parse_string_exact(&c, out->version, sizeof(out->version));
         } else if (strcmp(key, "tag") == 0) {
-            rc = parse_string(&c, out->tag, sizeof(out->tag));
+            rc = parse_string_exact(&c, out->tag, sizeof(out->tag));
         } else if (strcmp(key, "repo") == 0) {
-            rc = parse_string(&c, out->repo, sizeof(out->repo));
+            rc = parse_string_exact(&c, out->repo, sizeof(out->repo));
         } else if (strcmp(key, "generated_at") == 0) {
-            rc = parse_string(&c, out->generated_at, sizeof(out->generated_at));
+            rc = parse_string_exact(&c, out->generated_at, sizeof(out->generated_at));
         } else if (strcmp(key, "profiles") == 0) {
             skip_ws(&c);
             if (c.p >= c.end || *c.p != '[') {
@@ -711,6 +767,12 @@ int manager_manifest_parse(const char *json,
         return -1;
     }
 
+    skip_ws(&c);
+    if (c.p != c.end) {
+        set_err(err_buf, err_cap, "Trailing data after manifest JSON");
+        return -1;
+    }
+
     if (out->schema != 1) {
         set_err(err_buf, err_cap, "Unsupported manifest schema");
         return -1;
@@ -726,6 +788,12 @@ int manager_manifest_parse(const char *json,
 
     for (size_t i = 0; i < out->profile_count; i++) {
         ManagerProfile *p = &out->profiles[i];
+        for (size_t j = 0; j < i; j++) {
+            if (strcmp(out->profiles[j].id, p->id) == 0) {
+                set_err(err_buf, err_cap, "Duplicate profile id in manifest");
+                return -1;
+            }
+        }
         if (p->version[0] == '\0') {
             snprintf(p->version, sizeof(p->version), "%s", out->version);
         }
@@ -802,7 +870,7 @@ int manager_parse_ids_request(const char *json,
 
     for (;;) {
         char key[32];
-        if (parse_string(&c, key, sizeof(key)) != 0) return -1;
+        if (parse_string_exact(&c, key, sizeof(key)) != 0) return -1;
         skip_ws(&c);
         if (c.p >= c.end || *c.p != ':') return -1;
         c.p++;
@@ -818,7 +886,7 @@ int manager_parse_ids_request(const char *json,
             } else {
                 for (;;) {
                     if (count >= max_ids) return -1;
-                    if (parse_string(&c, out_ids[count], 48) != 0) return -1;
+                    if (parse_string_exact(&c, out_ids[count], 48) != 0) return -1;
                     if (!valid_slug(out_ids[count], 32)) return -1;
                     count++;
                     skip_ws(&c);
@@ -838,6 +906,9 @@ int manager_parse_ids_request(const char *json,
         if (*c.p == '}') { c.p++; break; }
         return -1;
     }
+
+    skip_ws(&c);
+    if (c.p != c.end) return -1;
 
     return found ? (int)count : -1;
 }
@@ -870,6 +941,7 @@ int manager_parse_force_request(const char *json, size_t json_len) {
     }
 }
 
+/* Returns 1 if found, 0 if valid object without target_key, -1 on syntax error. */
 static int find_string_recursive(JsonCursor *c, const char *target_key,
                                  char *out, size_t out_cap, int depth) {
     if (depth > 8) return -1;
@@ -877,7 +949,7 @@ static int find_string_recursive(JsonCursor *c, const char *target_key,
     if (c->p >= c->end || *c->p != '{') return -1;
     c->p++;
     skip_ws(c);
-    if (c->p < c->end && *c->p == '}') { c->p++; return -1; }
+    if (c->p < c->end && *c->p == '}') { c->p++; return 0; }
 
     for (;;) {
         char key[64];
@@ -889,20 +961,19 @@ static int find_string_recursive(JsonCursor *c, const char *target_key,
         if (c->p >= c->end) return -1;
 
         if (strcmp(key, target_key) == 0 && *c->p == '"') {
-            return parse_string(c, out, out_cap);
+            return parse_string(c, out, out_cap) == 0 ? 1 : -1;
         }
         if (*c->p == '{') {
-            JsonCursor sub = *c;
-            if (find_string_recursive(&sub, target_key, out, out_cap, depth + 1) == 0) {
-                return 0;
-            }
+            int sub_rc = find_string_recursive(c, target_key, out, out_cap, depth + 1);
+            if (sub_rc != 0) return sub_rc;
+        } else {
+            if (skip_value(c, depth + 1) != 0) return -1;
         }
-        if (skip_value(c, depth + 1) != 0) return -1;
 
         skip_ws(c);
         if (c->p >= c->end) return -1;
         if (*c->p == ',') { c->p++; continue; }
-        if (*c->p == '}') { c->p++; return -1; }
+        if (*c->p == '}') { c->p++; return 0; }
         return -1;
     }
 }
@@ -914,7 +985,7 @@ int manager_json_extract_string(const char *json,
                                 size_t out_cap) {
     if (!json || json_len == 0 || !key || !out || out_cap == 0) return -1;
     JsonCursor c = { json, json + json_len };
-    return find_string_recursive(&c, key, out, out_cap, 0);
+    return find_string_recursive(&c, key, out, out_cap, 0) == 1 ? 0 : -1;
 }
 
 size_t manager_json_escape(const char *src, char *dst, size_t dst_cap) {
@@ -947,6 +1018,20 @@ size_t manager_json_escape(const char *src, char *dst, size_t dst_cap) {
             if (out + rlen >= dst_cap) break;
             memcpy(dst + out, rep, rlen);
             out += rlen;
+        } else if (*p >= 0x80u) {
+            /* Keep multi-byte UTF-8 sequences intact; never emit a split lead byte. */
+            size_t seq_len = 1u;
+            if ((*p & 0xE0u) == 0xC0u) seq_len = 2u;
+            else if ((*p & 0xF0u) == 0xE0u) seq_len = 3u;
+            else if ((*p & 0xF8u) == 0xF0u) seq_len = 4u;
+            size_t avail = 1u;
+            while (avail < seq_len && p[avail] != 0u && (p[avail] & 0xC0u) == 0x80u) {
+                avail++;
+            }
+            if (out + avail >= dst_cap) break;
+            memcpy(dst + out, p, avail);
+            out += avail;
+            p += avail - 1u;
         } else {
             if (out + 1 >= dst_cap) break;
             dst[out++] = (char)*p;

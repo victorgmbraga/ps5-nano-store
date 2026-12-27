@@ -182,7 +182,7 @@ void wkal_sh_build_xom_jump(uint8_t out[32], size_t orig_len, uintptr_t target) 
 void wkal_sh_build_trampoline(uint8_t out[64], const uint8_t *orig_bytes,
                               size_t orig_len, uintptr_t resume_addr) {
   memset(out, 0xcc, 64);
-  if (orig_len > 48) {
+  if (!orig_bytes || orig_len > 48) {
     return;
   }
   memcpy(out, orig_bytes, orig_len);
@@ -257,35 +257,16 @@ int wkal_sh_decode_aot_call_slot(const uint8_t insn[5], uintptr_t slot_addr,
   return 0;
 }
 
-int wkal_sh_find_cli_method_index(const uint8_t *ro_buf, size_t ro_len,
-                                  const char *target_class,
-                                  const char *target_method,
-                                  uint32_t *out_method_index) {
-  if (!ro_buf || ro_len < 64 || !target_class || !target_method ||
-      !out_method_index) {
-    return -1;
-  }
-
-  size_t bsjb = (size_t)-1;
-  for (size_t i = 0; i + 20 <= ro_len; i++) {
-    if (ro_buf[i] == 'B' && ro_buf[i + 1] == 'S' &&
-        ro_buf[i + 2] == 'J' && ro_buf[i + 3] == 'B') {
-      bsjb = i;
-      break;
-    }
-  }
-  if (bsjb == (size_t)-1) {
-    return -1;
-  }
-
-  const uint8_t *md = ro_buf + bsjb;
-  size_t md_len = ro_len - bsjb;
+static int sh_parse_cli_metadata_at(const uint8_t *md, size_t md_len,
+                                    const char *target_class,
+                                    const char *target_method,
+                                    uint32_t *out_method_index) {
   if (md_len < 24) {
     return -1;
   }
 
   uint32_t ver_len = sh_rd32(md + 12);
-  if (ver_len > 256) {
+  if (ver_len == 0 || ver_len > 256) {
     return -1;
   }
   size_t pos = 16u + ((size_t)(ver_len + 3u) & ~(size_t)3u);
@@ -317,7 +298,11 @@ int wkal_sh_find_cli_method_index(const uint8_t *ro_buf, size_t ro_len,
     if (nlen > 32) {
       return -1;
     }
-    pos += 8u + ((nlen + 1u + 3u) & ~(size_t)3u);
+    size_t step = 8u + ((nlen + 1u + 3u) & ~(size_t)3u);
+    if (step > md_len - pos) {
+      return -1;
+    }
+    pos += step;
     if ((size_t)soff > md_len || (size_t)ssz > md_len - (size_t)soff) {
       return -1;
     }
@@ -426,6 +411,28 @@ int wkal_sh_find_cli_method_index(const uint8_t *ro_buf, size_t ro_len,
   }
   *out_method_index = found_idx;
   return 0;
+}
+
+int wkal_sh_find_cli_method_index(const uint8_t *ro_buf, size_t ro_len,
+                                  const char *target_class,
+                                  const char *target_method,
+                                  uint32_t *out_method_index) {
+  if (!ro_buf || ro_len < 64 || !target_class || !target_method ||
+      !out_method_index) {
+    return -1;
+  }
+
+  for (size_t i = 0; i + 24 <= ro_len; i++) {
+    if (ro_buf[i] == 'B' && ro_buf[i + 1] == 'S' &&
+        ro_buf[i + 2] == 'J' && ro_buf[i + 3] == 'B') {
+      if (sh_parse_cli_metadata_at(ro_buf + i, ro_len - i,
+                                   target_class, target_method,
+                                   out_method_index) == 0) {
+        return 0;
+      }
+    }
+  }
+  return -1;
 }
 
 #ifndef WKAL_SHELLUI_HIDE_HOST_TEST
@@ -647,6 +654,10 @@ static pid_t sh_find_shellui_pid(void) {
   if (sysctl(mib, 4, NULL, &sz, NULL, 0) != 0 || sz == 0) {
     return -1;
   }
+  size_t extra = sz / 4u + 4096u;
+  if (sz <= SIZE_MAX - extra) {
+    sz += extra;
+  }
   uint8_t *buf = malloc(sz);
   if (!buf) {
     return -1;
@@ -690,6 +701,10 @@ static int sh_find_module_ranges(pid_t pid, uintptr_t base,
   size_t sz = 0;
   if (sysctl(mib, 4, NULL, &sz, NULL, 0) != 0 || sz == 0) {
     return -1;
+  }
+  size_t extra = sz / 4u + 4096u;
+  if (sz <= SIZE_MAX - extra) {
+    sz += extra;
   }
   uint8_t *vbuf = malloc(sz);
   if (!vbuf || sysctl(mib, 4, vbuf, &sz, NULL, 0) != 0) {
@@ -1022,6 +1037,9 @@ static int sh_trigger_reload_attached(pid_t pid, uintptr_t mapping,
   return st == 0 ? 0 : -1;
 }
 
+static int sh_read_remote_reload_stub(pid_t pid, uintptr_t mapping,
+                                      struct wkal_sh_stub_header *out_hdr);
+
 enum wkal_shellui_hide_status wkal_shellui_hide_apply(const char *title_id) {
   if (!wkal_sh_validate_title_id(title_id)) {
     klog_puts("shellui-hide: invalid title ID; skipping");
@@ -1106,6 +1124,11 @@ enum wkal_shellui_hide_status wkal_shellui_hide_apply(const char *title_id) {
       klog_printf("shellui-hide: already active for %s\n", title_id);
       return WKAL_SH_ALREADY_ACTIVE;
     }
+    struct wkal_sh_stub_header remote_hdr;
+    if (sh_read_remote_reload_stub(pid, existing, &remote_hdr) != 0) {
+      klog_puts("shellui-hide: existing remote stub header invalid; skipping");
+      return WKAL_SH_ERROR;
+    }
     struct sh_creds creds;
     if (sh_ensure_debug_creds(&creds) != 0) {
       sh_restore_debug_creds(&creds);
@@ -1116,7 +1139,7 @@ enum wkal_shellui_hide_status wkal_shellui_hide_apply(const char *title_id) {
     if (kernel_proc_copyin(pid, &one, (intptr_t)act_addr, sizeof(one)) == 0) {
       struct reg orig_reg;
       if (sh_attach_at_evf_wait(pid, &evf, 5000, &orig_reg) == 0 &&
-          sh_trigger_reload_attached(pid, existing, hdr, &orig_reg) == 0) {
+          sh_trigger_reload_attached(pid, existing, &remote_hdr, &orig_reg) == 0) {
         res = WKAL_SH_ALREADY_ACTIVE;
       }
     }
@@ -1214,6 +1237,14 @@ enum wkal_shellui_hide_status wkal_shellui_hide_apply(const char *title_id) {
       }
       wkal_sh_build_xom_jump(sites[i].jmp_bytes, sites[i].orig_len,
                              mapping + hook_offs[i]);
+    }
+    if (!sites[0].enabled) {
+      (void)sh_remote_syscall(pid, evf.sysc_insn, SYS_munmap,
+                              mapping, 2 * WKAL_SH_PS5_PAGE_SIZE, 0, 0, 0, 0);
+      (void)sh_pt_detach(pid);
+      klog_puts("shellui-hide: primary AppBrowse trampoline build failed; skipping");
+      result = WKAL_SH_SKIPPED;
+      break;
     }
 
     struct wkal_sh_shared sh;

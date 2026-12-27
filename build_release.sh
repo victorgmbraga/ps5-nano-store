@@ -13,6 +13,11 @@ if [ "$PROFILE" = "store" ] || [ "$PROFILE" = "manager" ]; then
     MAKE_TARGET="store"
     BUILT_ELF="store.elf"
 else
+    PROFILE_KIND="$(python3 tools/profile_config.py --get kind)"
+    if [ "$PROFILE_KIND" != "shortcut" ]; then
+        echo "Error: Profile '$PROFILE' is a '$PROFILE_KIND' package installed directly by Nano Store, not a standalone shortcut ELF." >&2
+        exit 1
+    fi
     ELF_PREFIX="$(python3 tools/profile_config.py --get elf_prefix)"
     MAKE_TARGET="all"
     BUILT_ELF="installer.elf"
@@ -26,12 +31,20 @@ export BUILD_VERSION
 OUTPUT_ELF="${ELF_PREFIX}_v${BUILD_VERSION}.elf"
 IMAGE_NAME="ps5-nano-store-sdk"
 
-# Remove previous versioned outputs for this profile only, leaving other
-# profiles' installer ELFs untouched.
-rm -f "${ELF_PREFIX}_v"*.elf
+CONTAINER_RT="${DOCKER:-}"
+if [ -z "$CONTAINER_RT" ]; then
+    if command -v docker >/dev/null 2>&1; then
+        CONTAINER_RT="docker"
+    elif command -v podman >/dev/null 2>&1; then
+        CONTAINER_RT="podman"
+    else
+        echo "Error: neither docker nor podman was found in PATH." >&2
+        exit 1
+    fi
+fi
 
-if [ -z "$(docker images -q "$IMAGE_NAME")" ]; then
-    docker build -t "$IMAGE_NAME" -f Dockerfile.sdk .
+if [ -z "$("$CONTAINER_RT" images -q "$IMAGE_NAME")" ]; then
+    "$CONTAINER_RT" build -t "$IMAGE_NAME" -f Dockerfile.sdk .
 fi
 
 ENV_ARGS=(
@@ -40,7 +53,7 @@ ENV_ARGS=(
     -e "BUILD_TYPE=${BUILD_TYPE:-dev}"
     -e "CUSTOM_VERSION=${CUSTOM_VERSION:-}"
 )
-for var in GITHUB_TOKEN APP_NAME TITLE_ID WKALI_PORT THREAD_NAME ELF_PREFIX ICON_PATH \
+for var in GITHUB_TOKEN GH_TOKEN APP_NAME TITLE_ID WKALI_PORT THREAD_NAME ELF_PREFIX ICON_PATH \
            DISPLAY_LOCATION SORT_PRIORITY HIDE_AFTER_LAUNCH \
            PAYLOAD_NAME PAYLOAD_PROCESS_NAME PAYLOAD_REPO PAYLOAD_TAG PAYLOAD_ASSET \
            PAYLOAD_SHA256 PAYLOAD_BIN PAYLOAD_DEDUP KSTUFF_TAG KSTUFF_SHA256; do
@@ -52,12 +65,15 @@ done
 USER_ARGS=()
 # Rootless Podman maps container root (0:0) to the invoking host user; passing
 # -u uid:gid breaks write permissions on the bind-mounted /src volume.
-if ! docker --version 2>/dev/null | grep -qi podman; then
+if ! "$CONTAINER_RT" --version 2>/dev/null | grep -qi podman; then
     USER_ARGS=(-u "$(id -u):$(id -g)")
 fi
 
-docker run --rm "${USER_ARGS[@]}" \
+"$CONTAINER_RT" run --rm "${USER_ARGS[@]}" \
     "${ENV_ARGS[@]}" \
     -v "$(pwd)":/src -w /src "$IMAGE_NAME" bash -c "make clean && make $MAKE_TARGET"
+
+# Remove previous versioned outputs for this profile only after the new build succeeds.
+rm -f "${ELF_PREFIX}_v"*.elf
 mv "$BUILT_ELF" "$OUTPUT_ELF"
 echo "Built $OUTPUT_ELF (profile: $PROFILE)."

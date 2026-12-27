@@ -139,6 +139,15 @@ static inline int wkal_sh_rewrite_where_u16(const uint16_t *orig, int orig_len,
   if (!col_expr || !title_id || !out || out_cap < 64) {
     return -1;
   }
+  for (int i = 0; i < 9; i++) {
+    unsigned char c = (unsigned char)title_id[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+      return -1;
+    }
+  }
+  if (title_id[9] != '\0') {
+    return -1;
+  }
   if (orig_len < 0 || orig_len > 1800) {
     return -1;
   }

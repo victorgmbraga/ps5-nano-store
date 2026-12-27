@@ -57,7 +57,8 @@ for attempt in range(5):
         break
     except Exception as exc:
         last_err = exc
-        time.sleep(1 + attempt)
+        if attempt + 1 < 5:
+            time.sleep(1 + attempt)
 
 if blob is None:
     print(f"Error: failed to download SQLite amalgamation ({last_err}).", file=sys.stderr)

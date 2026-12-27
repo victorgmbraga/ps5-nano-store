@@ -4,6 +4,7 @@
  * Pattern referenced from itsPLK/ps5-payload-manager (GPL-3.0). */
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <stdatomic.h>
@@ -100,6 +101,9 @@ static int query_server(const char *host, struct in_addr server, uint32_t *addr_
         send(fd, packet, len, 0) == (ssize_t)len) {
         for (int tries = 0; tries < 4 && rc != 0; tries++) {
             ssize_t got = recv(fd, packet, sizeof(packet), 0);
+            if (got < 0 && errno == EINTR) {
+                continue;
+            }
             if (got <= 0) break;
             rc = manager_dns_parse_a_response(packet, (size_t)got, id, addr_out);
         }
@@ -130,7 +134,7 @@ int __wrap_getaddrinfo(const char *node, const char *service,
         return rc;
     }
     struct in_addr numeric;
-    if (inet_aton(node, &numeric)) return rc;
+    if (inet_aton(node, &numeric) || strchr(node, ':') != NULL) return rc;
 
     char ip[INET_ADDRSTRLEN];
     if (direct_lookup(node, ip, sizeof(ip)) != 0) return rc;
@@ -139,10 +143,10 @@ int __wrap_getaddrinfo(const char *node, const char *service,
     memset(&numeric_hints, 0, sizeof(numeric_hints));
     if (hints) {
         numeric_hints.ai_flags = hints->ai_flags;
-        numeric_hints.ai_family = hints->ai_family;
         numeric_hints.ai_socktype = hints->ai_socktype;
         numeric_hints.ai_protocol = hints->ai_protocol;
     }
+    numeric_hints.ai_family = AF_INET;
     numeric_hints.ai_flags |= AI_NUMERICHOST;
     return __real_getaddrinfo(ip, service, &numeric_hints, res);
 }

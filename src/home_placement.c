@@ -215,6 +215,20 @@ static int hp_query_content_row(sqlite3 *app_db, const char *title_id,
     return found ? 0 : 1;
 }
 
+static int hp_table_exists(sqlite3 *db, const char *table_name) {
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(
+            db,
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1;",
+            -1, &st, NULL) != SQLITE_OK) {
+        return 0;
+    }
+    sqlite3_bind_text(st, 1, table_name, -1, SQLITE_STATIC);
+    int exists = (sqlite3_step(st) == SQLITE_ROW);
+    sqlite3_finalize(st);
+    return exists;
+}
+
 static int hp_collect_user_suffixes(sqlite3 *app_db, char uids[WKAL_HP_MAX_USERS][32]) {
     sqlite3_stmt *st = NULL;
     const char *sql =
@@ -511,26 +525,44 @@ int wkal_home_placement_apply_paths(const char *app_db_path,
         if (r != 0) { hp_exec(app_db, "ROLLBACK;"); goto out; }
 
         for (int i = 0; i < n_uids; i++) {
+            char ctable[64];
+            snprintf(ctable, sizeof(ctable), "tbl_concepticoninfo_%.24s", uids[i]);
+            int has_concepticon = hp_table_exists(app_db, ctable);
+
             q = sqlite3_mprintf(
-                "UPDATE tbl_iconinfo_%s SET dispLocation = %d, visible = 1 WHERE titleId = %Q;"
-                "UPDATE tbl_concepticoninfo_%s SET dispLocation = %d, validFlag = 1 "
-                "WHERE primaryTitleId = %Q OR localConceptId = %Q;",
-                uids[i], disp_location, title_id,
-                uids[i], concept_disp, title_id, cid);
+                "UPDATE tbl_iconinfo_%s SET dispLocation = %d, visible = 1 WHERE titleId = %Q;",
+                uids[i], disp_location, title_id);
             r = q ? hp_exec(app_db, q) : -1;
             sqlite3_free(q);
             if (r != 0) { hp_exec(app_db, "ROLLBACK;"); goto out; }
 
-            if (update_hub) {
+            if (has_concepticon) {
                 q = sqlite3_mprintf(
-                    "UPDATE tbl_iconinfo_%s SET hubAppUri = %Q WHERE titleId = %Q;"
-                    "UPDATE tbl_concepticoninfo_%s SET hubAppUri = %Q "
+                    "UPDATE tbl_concepticoninfo_%s SET dispLocation = %d, validFlag = 1 "
                     "WHERE primaryTitleId = %Q OR localConceptId = %Q;",
-                    uids[i], desired_hub, title_id,
-                    uids[i], desired_hub, title_id, cid);
+                    uids[i], concept_disp, title_id, cid);
                 r = q ? hp_exec(app_db, q) : -1;
                 sqlite3_free(q);
                 if (r != 0) { hp_exec(app_db, "ROLLBACK;"); goto out; }
+            }
+
+            if (update_hub) {
+                q = sqlite3_mprintf(
+                    "UPDATE tbl_iconinfo_%s SET hubAppUri = %Q WHERE titleId = %Q;",
+                    uids[i], desired_hub, title_id);
+                r = q ? hp_exec(app_db, q) : -1;
+                sqlite3_free(q);
+                if (r != 0) { hp_exec(app_db, "ROLLBACK;"); goto out; }
+
+                if (has_concepticon) {
+                    q = sqlite3_mprintf(
+                        "UPDATE tbl_concepticoninfo_%s SET hubAppUri = %Q "
+                        "WHERE primaryTitleId = %Q OR localConceptId = %Q;",
+                        uids[i], desired_hub, title_id, cid);
+                    r = q ? hp_exec(app_db, q) : -1;
+                    sqlite3_free(q);
+                    if (r != 0) { hp_exec(app_db, "ROLLBACK;"); goto out; }
+                }
             }
         }
     }
@@ -655,8 +687,13 @@ void wkal_home_clear_query_cache_dir(const char *home_priv_dir) {
             continue;
         }
         struct stat st;
-        if (stat(db_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        if (lstat(db_path, &st) != 0 || !S_ISREG(st.st_mode)) {
             continue;
+        }
+        uid_t saved_euid = geteuid();
+        int switched_euid = 0;
+        if (saved_euid == 0 && st.st_uid != 0 && seteuid(st.st_uid) == 0) {
+            switched_euid = 1;
         }
         sqlite3 *asi = NULL;
         if (sqlite3_open_v2(db_path, &asi, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK) {
@@ -672,9 +709,18 @@ void wkal_home_clear_query_cache_dir(const char *home_priv_dir) {
                     hp_exec(asi, "ROLLBACK;");
                 }
             }
+            int wal_log = 0, wal_ckpt = 0;
+            if (sqlite3_wal_checkpoint_v2(asi, NULL, SQLITE_CHECKPOINT_TRUNCATE,
+                                          &wal_log, &wal_ckpt) != SQLITE_OK) {
+                (void)sqlite3_wal_checkpoint_v2(asi, NULL, SQLITE_CHECKPOINT_PASSIVE,
+                                                &wal_log, &wal_ckpt);
+            }
         }
         if (asi) {
             sqlite3_close(asi);
+        }
+        if (switched_euid) {
+            (void)seteuid(saved_euid);
         }
     }
     closedir(d);

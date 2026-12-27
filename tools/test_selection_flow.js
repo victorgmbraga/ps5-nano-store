@@ -161,8 +161,9 @@ function loadRunner(options = {}) {
     assert.equal(env.counts().closeCalls, 1);
   }
 
-  // Flow G: Web UI probe timeout falls through to Wobkot without hanging.
+  // Flow G: Web UI probe timeout falls through to Wobkot without hanging (and aborts fetch when supported).
   {
+    let aborted = 0;
     const env = loadRunner({
       probeHang: true,
       fireProbeTimeout: true,
@@ -174,10 +175,15 @@ function loadRunner(options = {}) {
         webUiProbeUrl: 'http://127.0.0.1:8080/',
       },
     });
+    env.sandbox.AbortController = function () {
+      this.signal = { aborted: false };
+      this.abort = () => { this.signal.aborted = true; aborted++; };
+    };
     const res = await env.run();
     assert.equal(res.skipped, false);
     assert.equal(env.counts().redirectedTo, null);
     assert.equal(env.counts().relapseCalls, 1);
+    assert.equal(aborted, 1, 'Timed-out Web UI probe must abort its pending fetch');
   }
 
   // Modular AppCache build architecture:

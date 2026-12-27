@@ -38,10 +38,22 @@ from profile_config import validate_all_profiles
 
 MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
 MAX_HOMEBREW_ZIP_BYTES = 256 * 1024 * 1024
+MAX_ZIP_ENTRY_UNCOMP = 128 * 1024 * 1024
+MAX_ZIP_TOTAL_UNCOMP = 512 * 1024 * 1024
 ELF_MAGIC = b"\x7fELF"
 ELFCLASS64 = 2
 ELFDATA2LSB = 1
 EM_X86_64 = 62
+
+
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not str(newurl).lower().startswith("https://"):
+            raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_HTTPS_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
 
 
 def sha256_bytes(data):
@@ -82,8 +94,8 @@ def _download_asset(url, token="", max_bytes=MAX_DOWNLOAD_BYTES, attempts=4):
         chunks = []
         total = 0
         try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                is_gzip = resp.headers.get("Content-Encoding", "").lower() == "gzip"
+            with _HTTPS_OPENER.open(req, timeout=120) as resp:
+                is_gzip = resp.headers.get("Content-Encoding", "").strip().lower() == "gzip"
                 while True:
                     chunk = resp.read(1 << 16)
                     if not chunk:
@@ -130,6 +142,7 @@ def inspect_downloaded_homebrew_zip(raw_bytes, asset_name, title_id, zip_root=""
             infos = zf.infolist()
             if not infos or len(infos) > 4096:
                 raise ValueError(f"{asset_name}: unexpected entry count ({len(infos)})")
+            total_uncomp = 0
             for info in infos:
                 name = info.filename
                 if not name or name.startswith("/") or "\\" in name:
@@ -137,13 +150,25 @@ def inspect_downloaded_homebrew_zip(raw_bytes, asset_name, title_id, zip_root=""
                 parts = [seg for seg in name.split("/") if seg]
                 if any(seg in (".", "..") for seg in parts):
                     raise ValueError(f"{asset_name}: traversal archive entry path {name!r}")
+                if info.flag_bits & 0x1:
+                    raise ValueError(f"{asset_name}: encrypted zip entry {name!r} is not supported")
                 unix_mode = (info.external_attr >> 16) & 0o170000
                 if unix_mode == 0o120000:
                     raise ValueError(f"{asset_name}: archive contains symlink {name!r}")
+                if unix_mode not in (0, 0o100000, 0o040000):
+                    raise ValueError(f"{asset_name}: archive contains disallowed special file {name!r}")
                 if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                     raise ValueError(
                         f"{asset_name}: unsupported zip compression method {info.compress_type} for {name!r}"
                     )
+                if info.compress_type == zipfile.ZIP_STORED and info.compress_size != info.file_size:
+                    raise ValueError(f"{asset_name}: stored size mismatch for {name!r}")
+                if not info.is_dir():
+                    if info.file_size > MAX_ZIP_ENTRY_UNCOMP:
+                        raise ValueError(f"{asset_name}: entry {name!r} exceeds 128 MiB limit")
+                    total_uncomp += info.file_size
+                    if total_uncomp > MAX_ZIP_TOTAL_UNCOMP:
+                        raise ValueError(f"{asset_name}: total uncompressed size exceeds 512 MiB limit")
                 if prefix and name != prefix and not name.startswith(prefix):
                     raise ValueError(f"{asset_name}: entry {name!r} outside expected zip_root {prefix!r}")
                 rel = name[len(prefix):] if prefix else name
@@ -214,6 +239,8 @@ def inspect_downloaded_asset(raw_bytes, asset_name, archive_member="", expected_
                     raise ValueError(
                         f"{asset_name}: archive_member {archive_member!r} not found in zip"
                     ) from exc
+                if info.is_dir() or (info.flag_bits & 0x1):
+                    raise ValueError(f"{asset_name}: invalid archive member {archive_member!r}")
                 if info.file_size > MAX_DOWNLOAD_BYTES:
                     raise ValueError(f"{asset_name}: archive member exceeds 32 MiB limit")
                 elf_bytes = zf.read(info)

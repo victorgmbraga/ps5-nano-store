@@ -79,7 +79,6 @@ int main(void) {
     }
 
     manager_http_init();
-    manager_http_start_refresh();
 
     init_loopback_addr();
     struct MHD_Daemon *daemon = MHD_start_daemon(
@@ -99,6 +98,8 @@ int main(void) {
         curl_global_cleanup();
         return 1;
     }
+
+    manager_http_start_refresh();
 
     /* Best-effort RAM-only browser fullscreen patch (1920x1080) so Nano Store
      * opens maximized on the PS5; falls back silently to the normal window. */

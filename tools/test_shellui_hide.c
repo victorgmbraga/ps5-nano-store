@@ -77,6 +77,10 @@ static void test_where_rewriter(void) {
   /* Small output buffer must reject without truncating */
   ulen = ascii_to_u16("WHERE (icon.visible = 1)", u16, 512);
   assert(wkal_sh_rewrite_where_u16(u16, ulen, "icon.titleId", "WKKS00001", out, 70) == -1);
+
+  /* Invalid Title ID (SQL injection attempt) must be rejected by rewriter directly */
+  assert(wkal_sh_rewrite_where_u16(u16, ulen, "icon.titleId", "WKKS'OR1=", out, sizeof(out)) == -1);
+  assert(wkal_sh_rewrite_where_u16(NULL, 0, "icon.titleId", "", out, sizeof(out)) == -1);
 }
 
 static void test_prologues_and_trampolines(void) {
@@ -327,6 +331,14 @@ static void test_cli_metadata_parser(void) {
   assert(wkal_sh_find_cli_method_index(img, 40,
                                        "AppBrowseItemAccessor",
                                        "BuildWhereClause", &idx) == -1);
+
+  /* Earlier false "BSJB" bytes in .rodata must not hide the real CLI metadata root */
+  memcpy(img, "BSJB\xff\xff\xff\xff", 8);
+  idx = 999;
+  assert(wkal_sh_find_cli_method_index(img, sizeof(img),
+                                       "AppBrowseItemAccessor",
+                                       "BuildWhereClause", &idx) == 0);
+  assert(idx == 1);
 
   /* Duplicate method in same class must be rejected as ambiguous */
   wr16(mdef + 0 * 14 + 8, 50);

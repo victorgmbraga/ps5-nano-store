@@ -679,6 +679,7 @@
       busyRequest: false,
       exited: false,
       pollTimer: null,
+      pollSeq: 0,
       iconsLoadedForStamp: ''
     };
 
@@ -706,7 +707,15 @@
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function setHtmlIfChanged(el, html) {
+      if (!el || el._lastHtml === html) return false;
+      el._lastHtml = html;
+      el.innerHTML = html;
+      return true;
     }
 
     function formatSize(bytes) {
@@ -726,7 +735,10 @@
       if (isDemo || !stamp || state.iconsLoadedForStamp === stamp) return;
       state.iconsLoadedForStamp = stamp;
       fetch('/api/icons', { cache: 'no-store' })
-        .then(function (r) { return r.json(); })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
         .then(function (data) {
           if (!data || !data.icons || typeof data.icons !== 'object') return;
           var changed = false;
@@ -734,10 +746,15 @@
           for (var i = 0; i < keys.length; i++) {
             var k = keys[i];
             var svg = data.icons[k];
-            if (typeof svg === 'string' && svg.indexOf('<svg') !== -1 && ICONS[k] !== svg) {
-              ICONS[k] = svg;
-              delete ICON_URI_CACHE[k];
-              changed = true;
+            if (typeof svg === 'string') {
+              var trimmed = svg.trim();
+              if (trimmed.indexOf('<svg') === 0 &&
+                  trimmed.toLowerCase().indexOf('<script') === -1 &&
+                  ICONS[k] !== svg) {
+                ICONS[k] = svg;
+                delete ICON_URI_CACHE[k];
+                changed = true;
+              }
             }
           }
           if (changed) {
@@ -826,14 +843,15 @@
 
     function renderHeader() {
       var brandIcon = document.getElementById('brandIcon');
-      if (brandIcon && !brandIcon.getAttribute('src')) {
-        brandIcon.src = iconUri('nano-store');
+      var brandUri = iconUri('nano-store');
+      if (brandIcon && brandUri && brandIcon.getAttribute('src') !== brandUri) {
+        brandIcon.src = brandUri;
       }
 
       var meta = document.getElementById('headerMeta');
       var s = state.status;
       if (!s) {
-        meta.innerHTML = '<span class="meta-pill muted">Connecting...</span>';
+        setHtmlIfChanged(meta, '<span class="meta-pill muted">Connecting...</span>');
         return;
       }
 
@@ -872,9 +890,9 @@
       }
 
       if (s.manager_version) {
-        pills.push('<span style="color:var(--dim)">Store v' + escapeHtml(s.manager_version) + '</span>');
+        pills.push('<span style="color:var(--dim)">Store ' + escapeHtml(formatVer(s.manager_version)) + '</span>');
       }
-      meta.innerHTML = pills.join('');
+      setHtmlIfChanged(meta, pills.join(''));
 
       document.getElementById('btnRefresh').disabled = isBusy() || s.manifest_state === 'loading';
       document.getElementById('btnExit').disabled = isBusy();
@@ -885,19 +903,21 @@
       var flashEl = document.getElementById('flashBanner');
       if (state.flash) {
         flashEl.className = 'banner ' + (state.flash.kind || 'info');
-        flashEl.innerHTML =
+        var flashHtml =
           '<div class="banner-head" style="margin-bottom:0">' +
             '<div class="banner-title">' + escapeHtml(state.flash.text) + '</div>' +
             '<button type="button" class="btn btn-subtle" id="btnCloseFlash">Dismiss</button>' +
           '</div>';
-        flashEl.classList.remove('hidden');
-        var closeFlash = document.getElementById('btnCloseFlash');
-        if (closeFlash) {
-          closeFlash.onclick = function () {
-            state.flash = null;
-            renderBanners();
-          };
+        if (setHtmlIfChanged(flashEl, flashHtml)) {
+          var closeFlash = document.getElementById('btnCloseFlash');
+          if (closeFlash) {
+            closeFlash.onclick = function () {
+              state.flash = null;
+              renderBanners();
+            };
+          }
         }
+        flashEl.classList.remove('hidden');
       } else {
         flashEl.classList.add('hidden');
       }
@@ -906,15 +926,17 @@
       if (s && s.manifest_error && (s.manifest_state === 'error' || s.manifest_state === 'ready')) {
         var partial = s.manifest_state === 'ready';
         errEl.className = 'banner ' + (partial ? 'info' : 'error');
-        errEl.innerHTML =
+        var errHtml =
           '<div class="banner-head" style="margin-bottom:4px">' +
             '<div class="banner-title">' + (partial ? 'Partial online catalog loaded' : 'Unable to load online catalog') + '</div>' +
             '<button type="button" class="btn btn-subtle" id="btnRetryManifest">Try Again</button>' +
           '</div>' +
           '<div class="banner-sub">' + escapeHtml(s.manifest_error) + '</div>';
+        if (setHtmlIfChanged(errEl, errHtml)) {
+          var retryBtn = document.getElementById('btnRetryManifest');
+          if (retryBtn) retryBtn.onclick = doRefresh;
+        }
         errEl.classList.remove('hidden');
-        var retryBtn = document.getElementById('btnRetryManifest');
-        if (retryBtn) retryBtn.onclick = doRefresh;
       } else {
         errEl.classList.add('hidden');
       }
@@ -948,7 +970,7 @@
           : 'Nano Store closes during shortcut installs and stays closed when finished.';
 
         jobEl.className = 'banner info';
-        jobEl.innerHTML =
+        var runHtml =
           '<div class="banner-head">' +
             '<div class="banner-title">[' + idx + '/' + tot + '] ' +
               escapeHtml(job.current_name || 'Starting...') + '</div>' +
@@ -956,6 +978,7 @@
           '</div>' +
           '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
           '<div class="banner-sub">' + escapeHtml(jobHint) + '</div>';
+        setHtmlIfChanged(jobEl, runHtml);
         jobEl.classList.remove('hidden');
       } else if (job && job.summary && job.summary !== state.dismissedJobSummary &&
                  job.results && job.results.length > 0) {
@@ -971,20 +994,22 @@
           );
         }
         jobEl.className = 'banner ' + (allOk ? 'success' : 'error');
-        jobEl.innerHTML =
+        var doneHtml =
           '<div class="banner-head">' +
             '<div class="banner-title">' + escapeHtml(job.summary) + '</div>' +
             '<button type="button" class="btn btn-subtle" id="btnDismissJob">Dismiss</button>' +
           '</div>' +
           '<div class="result-grid">' + chips.join('') + '</div>';
-        jobEl.classList.remove('hidden');
-        var disBtn = document.getElementById('btnDismissJob');
-        if (disBtn) {
-          disBtn.onclick = function () {
-            state.dismissedJobSummary = job.summary;
-            renderBanners();
-          };
+        if (setHtmlIfChanged(jobEl, doneHtml)) {
+          var disBtn = document.getElementById('btnDismissJob');
+          if (disBtn) {
+            disBtn.onclick = function () {
+              state.dismissedJobSummary = job.summary;
+              renderBanners();
+            };
+          }
         }
+        jobEl.classList.remove('hidden');
       } else {
         jobEl.classList.add('hidden');
       }
@@ -1131,8 +1156,9 @@
           var fallbackVer = isJbProfile(p) ? (s.jb_version || s.release_version) : s.release_version;
           appHtml.push(buildCardHtml(p, isRadio, !!state.selectedApps[p.id], fallbackVer));
         }
-        appsGrid.innerHTML = appHtml.join('');
-        bindCardInteractions(appsGrid);
+        if (setHtmlIfChanged(appsGrid, appHtml.join(''))) {
+          bindCardInteractions(appsGrid);
+        }
       } else {
         appsSec.classList.add('hidden');
       }
@@ -1175,7 +1201,7 @@
           '</div>'
         );
       }
-      grid.innerHTML = cards.join('');
+      setHtmlIfChanged(grid, cards.join(''));
     }
 
     function renderActionControls() {
@@ -1244,21 +1270,32 @@
         renderAll();
         return;
       }
+      var seq = ++state.pollSeq;
       fetch('/api/status', { cache: 'no-store' })
-        .then(function (r) { return r.json(); })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
         .then(function (data) {
+          if (state.exited || seq !== state.pollSeq) return;
+          if (!data || typeof data.manifest_state !== 'string') {
+            schedulePoll();
+            return;
+          }
           state.status = data;
-          if (data && data.job && data.job.running && state.flash && state.flash.kind === 'info') {
+          if (data.job && data.job.running && state.flash && state.flash.kind === 'info') {
             state.flash = null;
           }
-          if (data && data.manifest_state === 'ready') {
+          if (data.manifest_state === 'ready') {
             fetchDynamicIcons(data.generated_at || data.release_tag || 'ready');
           }
           renderAll();
           schedulePoll();
         })
         .catch(function () {
-          schedulePoll();
+          if (!state.exited && seq === state.pollSeq) {
+            schedulePoll();
+          }
         });
     }
 
@@ -1327,7 +1364,13 @@
       if (isBusy()) return;
       state.busyRequest = true;
       renderAll();
-      apiPost('/api/exit', {}).then(function () {
+      apiPost('/api/exit', {}).then(function (res) {
+        if (!res.ok) {
+          state.busyRequest = false;
+          showFlash('error', (res.data && res.data.error) || 'Unable to stop Nano Store right now.');
+          renderAll();
+          return;
+        }
         state.exited = true;
         if (state.pollTimer) {
           clearTimeout(state.pollTimer);

@@ -25,8 +25,13 @@
 #include "zip_extract.h"
 
 #define MAX_POST_BODY 8192u
-#define STATUS_JSON_CAP (96u * 1024u)
+#define STATUS_JSON_INIT_CAP (16u * 1024u)
+#define STATUS_JSON_MAX_CAP  (256u * 1024u)
 #define WORKER_THREAD_STACK_SIZE (256u * 1024u)
+
+#ifndef MHD_HTTP_CONTENT_TOO_LARGE
+#define MHD_HTTP_CONTENT_TOO_LARGE 413
+#endif
 
 static int spawn_detached_thread(void *(*fn)(void *), void *arg) {
     pthread_attr_t attr;
@@ -97,19 +102,68 @@ typedef struct {
     char *buf;
     size_t len;
     size_t cap;
+    int failed;
 } StrBuf;
 
+static int sb_reserve(StrBuf *sb, size_t extra) {
+    if (sb->failed) return -1;
+    if (extra >= STATUS_JSON_MAX_CAP || sb->len > STATUS_JSON_MAX_CAP - extra - 1u) {
+        sb->failed = 1;
+        return -1;
+    }
+    size_t need = sb->len + extra + 1u;
+    if (need <= sb->cap) return 0;
+    size_t ncap = sb->cap ? sb->cap : STATUS_JSON_INIT_CAP;
+    while (ncap < need) {
+        if (ncap >= STATUS_JSON_MAX_CAP / 2u) {
+            ncap = STATUS_JSON_MAX_CAP;
+            break;
+        }
+        ncap *= 2u;
+    }
+    if (ncap < need) {
+        sb->failed = 1;
+        return -1;
+    }
+    char *nb = (char *)realloc(sb->buf, ncap);
+    if (!nb) {
+        sb->failed = 1;
+        return -1;
+    }
+    sb->buf = nb;
+    sb->cap = ncap;
+    return 0;
+}
+
 static void sb_appendf(StrBuf *sb, const char *fmt, ...) {
-    if (sb->len + 1 >= sb->cap) return;
-    va_list ap;
+    if (sb->failed) return;
+    va_list ap, ap2;
     va_start(ap, fmt);
+    va_copy(ap2, ap);
     int n = vsnprintf(sb->buf + sb->len, sb->cap - sb->len, fmt, ap);
     va_end(ap);
-    if (n > 0) {
-        size_t add = (size_t)n;
-        if (sb->len + add >= sb->cap) sb->len = sb->cap - 1;
-        else sb->len += add;
+    if (n < 0) {
+        va_end(ap2);
+        sb->failed = 1;
+        return;
     }
+    size_t add = (size_t)n;
+    if (sb->len + add >= sb->cap) {
+        if (sb_reserve(sb, add) != 0) {
+            va_end(ap2);
+            return;
+        }
+        int n2 = vsnprintf(sb->buf + sb->len, sb->cap - sb->len, fmt, ap2);
+        va_end(ap2);
+        if (n2 < 0 || sb->len + (size_t)n2 >= sb->cap) {
+            sb->failed = 1;
+            return;
+        }
+        sb->len += (size_t)n2;
+        return;
+    }
+    va_end(ap2);
+    sb->len += add;
 }
 
 static void sb_append_jstr(StrBuf *sb, const char *s) {
@@ -231,7 +285,8 @@ static void *refresh_worker(void *arg) {
                                  icons_raw[icons_len - 1] == '\r' || icons_raw[icons_len - 1] == '\n')) {
             icons_raw[--icons_len] = '\0';
         }
-        if (icons_len >= 2 && icons_raw[0] == '{' && icons_raw[icons_len - 1] == '}') {
+        if (icons_len >= 2 && icons_raw[0] == '{' && icons_raw[icons_len - 1] == '}' &&
+            memchr(icons_raw, '\0', icons_len) == NULL) {
             pthread_mutex_lock(&g_lock);
             free(g_icons_json);
             g_icons_json = icons_raw;
@@ -331,7 +386,7 @@ int manager_http_wait_idle(unsigned int timeout_ms) {
 
 void manager_http_start_refresh(void) {
     pthread_mutex_lock(&g_lock);
-    if (g_manifest_loading || g_job.running) {
+    if (!atomic_load(&g_manager_keep_running) || g_manifest_loading || g_job.running) {
         pthread_mutex_unlock(&g_lock);
         return;
     }
@@ -571,6 +626,11 @@ static int start_batch_job(const char *action,
                            char *err_buf,
                            size_t err_cap) {
     pthread_mutex_lock(&g_lock);
+    if (!atomic_load(&g_manager_keep_running)) {
+        pthread_mutex_unlock(&g_lock);
+        snprintf(err_buf, err_cap, "Store is shutting down");
+        return -1;
+    }
     if (!g_manifest_loaded) {
         pthread_mutex_unlock(&g_lock);
         snprintf(err_buf, err_cap, "Manifest is not loaded yet");
@@ -624,7 +684,7 @@ static int start_batch_job(const char *action,
 /* ── Status JSON serializer ────────────────────────────────── */
 
 static char *build_status_json(void) {
-    char *buf = (char *)malloc(STATUS_JSON_CAP);
+    char *buf = (char *)malloc(STATUS_JSON_INIT_CAP);
     ManagerManifest *m_copy = (ManagerManifest *)malloc(sizeof(*m_copy));
     ManagerJobState *j_copy = (ManagerJobState *)malloc(sizeof(*j_copy));
     if (!buf || !m_copy || !j_copy) {
@@ -633,7 +693,8 @@ static char *build_status_json(void) {
         free(j_copy);
         return NULL;
     }
-    StrBuf sb = { buf, 0, STATUS_JSON_CAP };
+    buf[0] = '\0';
+    StrBuf sb = { buf, 0, STATUS_JSON_INIT_CAP, 0 };
 
     pthread_mutex_lock(&g_lock);
     *m_copy = g_manifest;
@@ -789,7 +850,11 @@ static char *build_status_json(void) {
 
     free(m_copy);
     free(j_copy);
-    return buf;
+    if (sb.failed) {
+        free(sb.buf);
+        return NULL;
+    }
+    return sb.buf;
 }
 
 /* ── MHD entrypoints ───────────────────────────────────────── */
@@ -848,7 +913,7 @@ enum MHD_Result manager_http_on_request(void *cls,
     if (upload_data_size && *upload_data_size > 0) {
         size_t chunk = *upload_data_size;
         *upload_data_size = 0;
-        if (st->overflow || chunk > MAX_POST_BODY - st->len) {
+        if (!upload_data || st->overflow || chunk > MAX_POST_BODY - st->len) {
             st->overflow = 1;
             return MHD_YES;
         }
@@ -923,6 +988,18 @@ enum MHD_Result manager_http_on_request(void *cls,
         }
 
         if (strcmp(url, "/api/refresh") == 0) {
+            pthread_mutex_lock(&g_lock);
+            int shutting_down = !atomic_load(&g_manager_keep_running);
+            int busy = g_job.running;
+            pthread_mutex_unlock(&g_lock);
+            if (shutting_down) {
+                return queue_error_json(conn, MHD_HTTP_CONFLICT, origin,
+                                        "Store is shutting down");
+            }
+            if (busy) {
+                return queue_error_json(conn, MHD_HTTP_CONFLICT, origin,
+                                        "Cannot refresh while an operation is running");
+            }
             manager_http_start_refresh();
             return queue_json(conn, MHD_HTTP_ACCEPTED, origin, "{\"ok\":true}", 0);
         }
@@ -978,7 +1055,16 @@ enum MHD_Result manager_http_on_request(void *cls,
         }
 
         if (strcmp(url, "/api/exit") == 0) {
-            atomic_store(&g_manager_keep_running, 0);
+            pthread_mutex_lock(&g_lock);
+            int running = g_job.running;
+            if (!running) {
+                atomic_store(&g_manager_keep_running, 0);
+            }
+            pthread_mutex_unlock(&g_lock);
+            if (running) {
+                return queue_error_json(conn, MHD_HTTP_CONFLICT, origin,
+                                        "Cannot exit while an operation is running");
+            }
             return queue_json(conn, MHD_HTTP_OK, origin, "{\"ok\":true}", 0);
         }
     }

@@ -479,6 +479,181 @@ def test_store_assets_and_ui_js():
         sort_proc = subprocess.run(["node", "-e", sort_test_js], capture_output=True, text=True)
         require(sort_proc.returncode == 0, f"sortProfilesForDisplay test failed:\n{sort_proc.stderr}")
 
+        # Behavioral headless DOM test for Store UI script:
+        # verifies focus-preserving setHtmlIfChanged, card selection, dynamic icon XSS guard,
+        # transient HTTP 500 resilience, and /api/exit 409 handling.
+        ui_test_js = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const scriptSrc = fs.readFileSync(process.argv[1], 'utf8');
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (c) => set.add(c),
+    remove: (c) => set.delete(c),
+    contains: (c) => set.has(c),
+  };
+}
+
+function makeEl(id) {
+  let _html = '';
+  let htmlWrites = 0;
+  const el = {
+    id,
+    className: '',
+    textContent: '',
+    disabled: false,
+    src: '',
+    classList: makeClassList(),
+    attrs: {},
+    getAttribute(k) { return k === 'src' ? this.src : (this.attrs[k] || null); },
+    get innerHTML() { return _html; },
+    set innerHTML(v) { _html = String(v); htmlWrites++; },
+    get htmlWrites() { return htmlWrites; },
+    querySelectorAll() {
+      const ids = [];
+      const re = /data-profile="([^"]+)"/g;
+      let m;
+      while ((m = re.exec(_html)) !== null) ids.push(m[1]);
+      return ids.map((pid) => ({
+        getAttribute: (k) => (k === 'data-profile' ? pid : null),
+        onclick: null,
+        onkeydown: null,
+      }));
+    },
+  };
+  return el;
+}
+
+const ids = [
+  'brandIcon', 'headerMeta', 'btnInstallSel', 'btnUpdateAll', 'btnReinstall',
+  'btnRefresh', 'btnExit', 'flashBanner', 'errorBanner', 'jobBanner',
+  'loadingBox', 'catalogView', 'appsSection', 'selectionSummary',
+  'btnSelectAll', 'btnClearSel', 'appsGrid', 'offlineSection', 'offlineGrid',
+];
+const elements = {};
+for (const id of ids) elements[id] = makeEl(id);
+
+const baseStatus = {
+  manager_version: '9',
+  manifest_state: 'ready',
+  manifest_error: '',
+  release_version: 'catalog',
+  release_tag: 'catalog',
+  jb_version: '18',
+  jb_tag: 'v18',
+  generated_at: '2026-12-27T00:00:00Z',
+  installed_count: 1,
+  updates_count: 0,
+  profiles: [
+    { id: 'nano-store', variant_of: '', app_name: 'Nano Store', author: 'victorgmbraga', title_id: 'WKMG00001', port: 18191, placement: 'media', hide_after_launch: false, summary: 'Store', release_version: '9', release_tag: 'v9', repo: 'victorgmbraga/ps5-nano-store', size: 1000000, installed: true, title_installed: true, legacy: false, installed_version: '9', update_available: false },
+    { id: 'elfldr', variant_of: '', app_name: 'ELF Loader', author: 'John Törnblom', title_id: 'WKEL00001', port: 18185, placement: 'media', hide_after_launch: false, summary: 'elfldr', release_version: '0.28', release_tag: 'v0.28', repo: 'victorgmbraga/ps5-nano-store', size: 500000, installed: false, title_installed: false, legacy: false, installed_version: '', update_available: false },
+  ],
+  local_installed: [],
+  job: { running: false, action: '', stage: '', total: 0, completed: 0, failed: 0, current_index: 0, current_id: '', current_name: '', bytes_done: 0, bytes_total: 0, summary: '', results: [] },
+};
+
+let statusMode = 'ok';
+let exitStatus = 409;
+let closed = 0;
+const timers = [];
+
+const sandbox = {
+  location: { search: '' },
+  document: {
+    getElementById: (id) => elements[id] || makeEl(id),
+  },
+  setTimeout: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length; },
+  clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },
+  close: () => { closed++; },
+  encodeURIComponent,
+  fetch: async (url) => {
+    if (url === '/api/status') {
+      if (statusMode === '500') return { ok: false, status: 500, json: async () => ({ ok: false, error: 'OOM' }) };
+      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(baseStatus)) };
+    }
+    if (url === '/api/icons') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          schema: 1,
+          icons: {
+            'nano-store': '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+            'evil-icon': '<svg><script>alert(1)</script></svg>',
+          },
+        }),
+      };
+    }
+    if (url === '/api/exit') {
+      return {
+        ok: exitStatus === 200,
+        status: exitStatus,
+        json: async () => (exitStatus === 200 ? { ok: true } : { ok: false, error: 'Cannot exit while an operation is running' }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  },
+};
+sandbox.window = sandbox;
+
+const flush = async () => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+};
+
+(async () => {
+  vm.createContext(sandbox);
+  vm.runInContext(scriptSrc, sandbox);
+  await flush();
+
+  // Initial render + dynamic icon update wrote appsGrid once or twice; brandIcon updated to new SVG.
+  assert(elements.appsGrid.innerHTML.includes('Nano Store'));
+  assert(elements.brandIcon.src.includes(encodeURIComponent('<rect width="10" height="10"/>')), 'brandIcon must refresh from dynamic icons');
+  assert(!elements.appsGrid.innerHTML.includes('alert(1)'), 'script-bearing SVG must never be accepted');
+
+  // Identical poll must NOT rewrite appsGrid.innerHTML (preserves PS5 controller focus!)
+  const writesBefore = elements.appsGrid.htmlWrites;
+  const pollTimer = timers[timers.length - 1];
+  assert(pollTimer && !pollTimer.cleared);
+  pollTimer.fn();
+  await flush();
+  assert.equal(elements.appsGrid.htmlWrites, writesBefore, 'unchanged status poll must not rewrite appsGrid.innerHTML');
+
+  // Transient HTTP 500 on /api/status must NOT wipe catalog state
+  statusMode = '500';
+  timers[timers.length - 1].fn();
+  await flush();
+  assert(!elements.catalogView.classList.contains('hidden'), 'HTTP 500 poll must keep existing catalog visible');
+  statusMode = 'ok';
+
+  // Select All -> updates Install Selected count, Clear Selection -> disables it
+  elements.btnSelectAll.onclick();
+  assert.equal(elements.btnInstallSel.textContent, 'Install Selected (2)');
+  assert.equal(elements.btnInstallSel.disabled, false);
+  elements.btnClearSel.onclick();
+  assert.equal(elements.btnInstallSel.textContent, 'Install Selected');
+  assert.equal(elements.btnInstallSel.disabled, true);
+
+  // /api/exit 409 must show error flash without closing or exiting
+  exitStatus = 409;
+  elements.btnExit.onclick();
+  await flush();
+  assert.equal(closed, 0, '409 exit must not close browser');
+  assert(elements.flashBanner.innerHTML.includes('Cannot exit while an operation is running'));
+
+  // /api/exit 200 closes browser cleanly
+  exitStatus = 200;
+  elements.btnExit.onclick();
+  await flush();
+  assert.equal(closed, 1, '200 exit must close browser');
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+        ui_proc = subprocess.run(["node", "-e", ui_test_js, js_path], capture_output=True, text=True)
+        require(ui_proc.returncode == 0, f"Store UI behavioral test failed:\n{ui_proc.stderr}")
+
         ca_in = os.path.join(tmp, "ca.crt")
         with open(ca_in, "w", encoding="utf-8") as f:
             f.write("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n")

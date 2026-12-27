@@ -49,6 +49,11 @@ int wkal_browser_is_running(void) {
     if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
         return 0;
 
+    /* Leave headroom in case processes spawn between the two sysctl calls. */
+    size_t extra = buf_size / 4u + 4096u;
+    if (buf_size <= SIZE_MAX - extra)
+        buf_size += extra;
+
     uint8_t *buf = malloc(buf_size);
     if (!buf)
         return 0;
@@ -104,8 +109,9 @@ int wkal_close_browser(void) {
 
     (void)p_init();
 
-    (void)sceUserServiceGetForegroundUser((int *)&param.userId);
-    if (param.userId == 0 || param.userId == (uint32_t)-1) {
+    if (sceUserServiceGetForegroundUser((int *)&param.userId) != 0 ||
+        param.userId == 0 || param.userId == (uint32_t)-1) {
+        param.userId = 0;
         (void)sceUserServiceGetInitialUser((int *)&param.userId);
     }
 

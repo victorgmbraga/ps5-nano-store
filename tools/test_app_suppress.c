@@ -31,6 +31,7 @@ static void write_file(const char *path, const char *content) {
 static void test_title_id_validation(void) {
     assert(wkal_suppress_valid_title_id("FMGR88888") == 1);
     assert(wkal_suppress_valid_title_id("FAKE00000") == 1);
+    assert(wkal_suppress_valid_title_id("NPXS40002") == 0);
     assert(wkal_suppress_valid_title_id("fmgr88888") == 0);
     assert(wkal_suppress_valid_title_id("FMGR8888") == 0);
     assert(wkal_suppress_valid_title_id("FMGR888888") == 0);
@@ -135,12 +136,18 @@ static void test_safety_guards(const char *root) {
     assert(lstat(user_file, &st) == 0 && S_ISREG(st.st_mode));
     assert(lstat(real_dir, &st) == 0 && S_ISDIR(st.st_mode));
     assert(lstat(sym_path, &st) == 0 && S_ISLNK(st.st_mode));
+
+    /* Refuses symlinked apps_root directory. */
+    char root_link[256];
+    snprintf(root_link, sizeof(root_link), "%s/apps_link", root);
+    assert(symlink(apps, root_link) == 0);
+    assert(wkal_suppress_apply(root_link, "FAKE00000", "WKFM00001", mock_uninstall) == -1);
+    assert(wkal_suppress_release(root_link, "FAKE00000") == -1);
 }
 
-int main(void) {
-    char tmpl[] = "/tmp/wkal-suppress-XXXXXX";
-    char *root = mkdtemp(tmpl);
-    assert(root != NULL);
+int main(int argc, char **argv) {
+    assert(argc == 2 && argv[1] && argv[1][0] != '\0');
+    const char *root = argv[1];
 
     test_title_id_validation();
     test_apply_blocks_upstream_mkdir_and_releases(root);

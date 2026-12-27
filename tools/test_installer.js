@@ -209,7 +209,7 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
     if (options.incomplete) assert.match(pointer.nodes.status.textContent, /incomplete/);
   }
 
-  for (const options of [{ fw: '2.50' }, { fw: '14.00' }, { search: '?fw=2.50' }]) {
+  for (const options of [{ fw: '2.50' }, { fw: '14.00' }, { search: '?fw=2.50' }, { search: '?fw=abc' }]) {
     const unsupported = setup('frontend/pointer/index.html', options);
     await flush();
     assert.equal(unsupported.target(), undefined);

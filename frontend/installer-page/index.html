@@ -22,6 +22,7 @@
   'use strict';
   var cache = window.applicationCache;
   var failed = false;
+  var exited = false;
   var downloading = false;
   var healing = false;
   var version = '[[VERSION_PLACEHOLDER]]';
@@ -53,6 +54,8 @@
 
   function exitFailed() {
     failed = true;
+    if (exited) return;
+    exited = true;
     action('/exit').catch(function () { });
     tryClose();
   }
@@ -81,7 +84,10 @@
     cacheReady = true;
     // Check the active cache before creating its homescreen shortcut.
     fetch('/app/' + version + '/__complete__')
-      .then(function (response) { return response.text(); })
+      .then(function (response) {
+        if (response && response.ok === false) return '';
+        return response.text();
+      })
       .then(function (marker) {
         if (marker.trim() !== version) {
           selfHeal();

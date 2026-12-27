@@ -36,7 +36,12 @@ int wkal_suppress_valid_title_id(const char *title_id) {
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
             return 0;
     }
-    return title_id[9] == '\0';
+    if (title_id[9] != '\0')
+        return 0;
+    /* Never allow suppressing PlayStation system titles (NPXS*). */
+    if (strncmp(title_id, "NPXS", 4) == 0)
+        return 0;
+    return 1;
 }
 
 static int remove_tree_no_symlinks(const char *path, int depth) {
@@ -86,9 +91,24 @@ static int write_marker_file(const char *path) {
 
     const char *marker = WKAL_SUPPRESS_MARKER;
     size_t len = strlen(marker);
-    ssize_t wrote = write(fd, marker, len);
+    size_t off = 0;
+    int write_err = 0;
+    while (off < len) {
+        ssize_t wrote = write(fd, marker + off, len - off);
+        if (wrote < 0) {
+            if (errno == EINTR)
+                continue;
+            write_err = 1;
+            break;
+        }
+        if (wrote == 0) {
+            write_err = 1;
+            break;
+        }
+        off += (size_t)wrote;
+    }
     int close_rc = close(fd);
-    if (wrote != (ssize_t)len || close_rc != 0) {
+    if (write_err || close_rc != 0) {
         (void)unlink(path);
         return -1;
     }
@@ -133,6 +153,14 @@ static int suppress_one(const char *apps_root,
     if (own_title_id && strcmp(tid, own_title_id) == 0)
         return -1;
 
+    struct stat root_st;
+    if (lstat(apps_root, &root_st) == 0) {
+        if (!S_ISDIR(root_st.st_mode))
+            return -1; /* Refuse symlinked or non-directory apps_root */
+    } else if (errno != ENOENT) {
+        return -1;
+    }
+
     char path[320];
     int n = snprintf(path, sizeof(path), "%s/%s", apps_root, tid);
     if (n <= 0 || (size_t)n >= sizeof(path))
@@ -164,6 +192,12 @@ static int suppress_one(const char *apps_root,
 
 static int release_one(const char *apps_root, const char *tid) {
     if (!wkal_suppress_valid_title_id(tid))
+        return -1;
+
+    struct stat root_st;
+    if (lstat(apps_root, &root_st) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(root_st.st_mode))
         return -1;
 
     char path[320];

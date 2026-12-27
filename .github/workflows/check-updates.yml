@@ -28,6 +28,7 @@ permissions:
 jobs:
   update-pr:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,7 +74,7 @@ jobs:
           python3 tools/apply_updates.py "${args[@]}"
           cat pr_body.md >> "$GITHUB_STEP_SUMMARY"
 
-          applied_count="$(python3 -c 'import json; d=json.load(open("applied.json")); print(len(d["applied"]))')"
+          applied_count="$(python3 -c 'import json; d=json.load(open("applied.json", encoding="utf-8")); print(len(d["applied"]))')"
           changed="false"
           if [[ "$applied_count" -gt 0 ]] && [[ -n "$(git status --porcelain profiles/ README.md)" ]]; then
             changed="true"
@@ -93,8 +94,8 @@ jobs:
           set -euo pipefail
           branch="auto/catalog-updates"
 
-          pr_title="$(python3 -c 'import json; it=json.load(open("applied.json"))["applied"]; print("chore(catalog): update %s to %s" % (it[0]["app_name"], it[0]["new_tag"]) if len(it)==1 else ("chore(catalog): update " + ", ".join("%s %s" % (x["app_name"], x["new_tag"]) for x in it) if len(it)<=3 else "chore(catalog): update %d catalog apps" % len(it)))')"
-          commit_body="$(python3 -c 'import json; it=json.load(open("applied.json"))["applied"]; print("\n".join("- %s (%s): %s -> %s (%s)" % (x["profile"], x["app_name"], x["old_tag"], x["new_tag"], x["sha256"][:16]) for x in it))')"
+          pr_title="$(python3 -c 'import json; it=json.load(open("applied.json", encoding="utf-8"))["applied"]; print("chore(catalog): update %s to %s" % (it[0]["app_name"], it[0]["new_tag"]) if len(it)==1 else ("chore(catalog): update " + ", ".join("%s %s" % (x["app_name"], x["new_tag"]) for x in it) if len(it)<=3 else "chore(catalog): update %d catalog apps" % len(it)))')"
+          commit_body="$(python3 -c 'import json; it=json.load(open("applied.json", encoding="utf-8"))["applied"]; print("\n".join("- %s (%s): %s -> %s (%s)" % (x["profile"], x["app_name"], x["old_tag"], x["new_tag"], x["sha256"][:16]) for x in it))')"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

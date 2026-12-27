@@ -278,6 +278,82 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
         "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/../../evil.elf\"}]}";
     assert(manager_manifest_parse(bad_url_trav, strlen(bad_url_trav), MANAGER_ALLOWED_URL_PREFIX,
                                   &bad, err, sizeof(err)) != 0);
+
+    /* Oversized sha256 (>64 hex chars) must NOT silently truncate to valid 64 chars */
+    const char *bad_sha_long =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaEXTRA\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_sha_long, strlen(bad_sha_long), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* 32-bit overflow in schema (4294967297 == (1<<32)+1) must be rejected */
+    const char *bad_schema_overflow =
+        "{\"schema\":4294967297,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_schema_overflow, strlen(bad_schema_overflow), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* System Title ID NPXS* rejected for shortcuts */
+    const char *bad_npxs =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"NPXS40002\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_npxs, strlen(bad_npxs), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* Shortcut URL mismatched filename / extra path segment rejected */
+    const char *bad_url_mismatch =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/other.elf\"}]}";
+    assert(manager_manifest_parse(bad_url_mismatch, strlen(bad_url_mismatch), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* Embedded NUL escape (\u0000) rejected */
+    const char *bad_nul =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\\u0000X\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"thread_name\":\"wkft.elf\",\"placement\":\"media\",\"hide_after_launch\":false,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_nul, strlen(bad_nul), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* Duplicate profile id inside same manifest rejected */
+    const char *bad_dup_id =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"profiles\":["
+        "{\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"},"
+        "{\"id\":\"ftpsrv\",\"app_name\":\"FTP2\",\"title_id\":\"WKFT00002\",\"port\":18187,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}"
+        "]}";
+    assert(manager_manifest_parse(bad_dup_id, strlen(bad_dup_id), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* Trailing garbage after valid JSON object rejected */
+    char trailing_json[2048];
+    snprintf(trailing_json, sizeof(trailing_json), "%s trailing", VALID_JB_MANIFEST);
+    assert(manager_manifest_parse(trailing_json, strlen(trailing_json), MANAGER_JB_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
 }
 
 static void test_request_parsers(void) {
@@ -290,6 +366,9 @@ static void test_request_parsers(void) {
     const char *req_bad = "{\"ids\":[\"../bad\"]}";
     assert(manager_parse_ids_request(req_bad, strlen(req_bad), ids, 8) < 0);
 
+    const char *req_trailing = "{\"ids\":[\"ftpsrv\"]} garbage";
+    assert(manager_parse_ids_request(req_trailing, strlen(req_trailing), ids, 8) < 0);
+
     assert(manager_parse_force_request("{\"force\":true}", 14) == 1);
     assert(manager_parse_force_request("{\"force\":false}", 15) == 0);
     assert(manager_parse_force_request("{}", 2) == 0);
@@ -300,9 +379,28 @@ static void test_request_parsers(void) {
     assert(manager_json_extract_string(param, strlen(param), "titleName", val, sizeof(val)) == 0);
     assert(strcmp(val, "kstuff-ng + SM+") == 0);
 
+    /* UTF-16 surrogate pair decoding (\uD83D\uDE80 -> U+1F680 rocket UTF-8 F0 9F 9A 80) */
+    const char *surrogate_json = "{\"nested\":{\"emoji\":\"\\uD83D\\uDE80\"}}";
+    assert(manager_json_extract_string(surrogate_json, strlen(surrogate_json), "emoji", val, sizeof(val)) == 0);
+    assert(strcmp(val, "\xF0\x9F\x9A\x80") == 0);
+
+    /* Lone high surrogate must fail */
+    const char *lone_surrogate = "{\"emoji\":\"\\uD83D\"}";
+    assert(manager_json_extract_string(lone_surrogate, strlen(lone_surrogate), "emoji", val, sizeof(val)) != 0);
+
     char esc[64];
     manager_json_escape("a\"b\\c\nd", esc, sizeof(esc));
     assert(strcmp(esc, "a\\\"b\\\\c\\nd") == 0);
+
+    /* UTF-8 multi-byte sequence must never be split at buffer cap */
+    char tiny[5];
+    /* "abc" (3 bytes) + "ö" (2 bytes: C3 B6) -> tiny[5] fits max 4 chars, so "ö" must be omitted cleanly */
+    size_t elen = manager_json_escape("abc\xc3\xb6", tiny, sizeof(tiny));
+    assert(elen == 3 && strcmp(tiny, "abc") == 0);
+    /* tiny6 fits all 5 bytes + NUL */
+    char tiny6[6];
+    elen = manager_json_escape("abc\xc3\xb6", tiny6, sizeof(tiny6));
+    assert(elen == 5 && strcmp(tiny6, "abc\xc3\xb6") == 0);
 }
 
 static void test_installed_scan_and_planning(const char *tmpdir, const ManagerManifest *m) {
@@ -587,6 +685,15 @@ static void test_decoupled_catalog_and_sha256(const char *tmpdir) {
              "3333333333333333333333333333333333333333333333333333333333333333");
     assert(manager_profile_needs_update(&cm, &cm.profiles[1], &inst) == 1);
 
+    /* Uppercase sha256 in nano_meta.txt must normalize to lowercase and match */
+    snprintf(cm.profiles[1].sha256, sizeof(cm.profiles[1].sha256),
+             "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789");
+    snprintf(file, sizeof(file), "%s/nano_meta.txt", dir);
+    write_file_str(file, "profile=ftpsrv\nversion=0.23\ntitle_id=WKFT00001\napp_name=FTP Server\nrepo=victorgmbraga/ps5-nano-store\nsha256=ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\n");
+    assert(manager_scan_installed(apps_root, "WKFT00001", &inst) == 0);
+    assert(strcmp(inst.sha256, "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789") == 0);
+    assert(manager_profile_needs_update(&cm, &cm.profiles[1], &inst) == 0);
+
     /* Direct standalone install (no sha256 recorded in nano_meta.txt) with matching version
      * and repo must NOT falsely report an update. */
     snprintf(file, sizeof(file), "%s/nano_meta.txt", dir);
@@ -736,10 +843,11 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     size_t qn = manager_plan_update_all_ex(&m_next, apps_root, hb_root, 0, queue, 8);
     assert(qn == 1 && strcmp(queue[0], "prosperostore") == 0);
 
-    /* Failed upgrade (bad CRC, traversal, symlink, missing eboot, stored size mismatch)
+    /* Failed upgrade (bad CRC, traversal, symlink, FIFO, LFH mismatch, missing eboot, stored size mismatch)
      * must fail AND preserve the existing installed PPSA99000 intact! */
     const char *bad_zips[] = {
-        "traversal.zip", "symlink.zip", "missing_eboot.zip", "bad_crc.zip", "stored_mismatch.zip"
+        "traversal.zip", "symlink.zip", "fifo.zip", "lfh_method_mismatch.zip",
+        "missing_eboot.zip", "bad_crc.zip", "stored_mismatch.zip"
     };
     for (size_t i = 0; i < sizeof(bad_zips) / sizeof(bad_zips[0]); i++) {
         snprintf(zip_path, sizeof(zip_path), "%s/%s", tmpdir, bad_zips[i]);

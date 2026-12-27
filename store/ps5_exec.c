@@ -39,11 +39,21 @@ int manager_mkdir_p(const char *path) {
     for (char *p = tmp + 1; *p; p++) {
         if (*p == '/') {
             *p = '\0';
-            if (mkdir(tmp, 0755) != 0 && errno != EEXIST) return -1;
+            if (mkdir(tmp, 0755) != 0) {
+                struct stat st;
+                if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                    return -1;
+                }
+            }
             *p = '/';
         }
     }
-    if (mkdir(tmp, 0755) != 0 && errno != EEXIST) return -1;
+    if (mkdir(tmp, 0755) != 0) {
+        struct stat st;
+        if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            return -1;
+        }
+    }
     return 0;
 }
 
@@ -164,9 +174,16 @@ int manager_run_installer_elf(const char *elf_path,
         return -1;
     }
 
+    FILE *f = fopen(elf_path, "rb");
+    if (!f) {
+        set_err(err_buf, err_cap, "Failed to open downloaded ELF");
+        return -1;
+    }
+
     struct stat st;
-    if (stat(elf_path, &st) != 0 || st.st_size <= 0 ||
+    if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
         (size_t)st.st_size > MANAGER_MAX_ELF_SIZE) {
+        fclose(f);
         set_err(err_buf, err_cap, "Downloaded ELF has invalid size");
         return -1;
     }
@@ -174,16 +191,11 @@ int manager_run_installer_elf(const char *elf_path,
     size_t elf_size = (size_t)st.st_size;
     uint8_t *elf_buf = (uint8_t *)malloc(elf_size);
     if (!elf_buf) {
+        fclose(f);
         set_err(err_buf, err_cap, "Out of memory loading installer ELF");
         return -1;
     }
 
-    FILE *f = fopen(elf_path, "rb");
-    if (!f) {
-        free(elf_buf);
-        set_err(err_buf, err_cap, "Failed to open downloaded ELF");
-        return -1;
-    }
     size_t got = fread(elf_buf, 1, elf_size, f);
     fclose(f);
     if (got != elf_size) {

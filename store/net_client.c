@@ -2,6 +2,7 @@
 /* Verified HTTPS client for PS5 Nano Store (libcurl + mbedTLS). */
 
 #include <curl/curl.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,13 +84,19 @@ static int file_xferinfo_cb(void *userdata, curl_off_t dltotal, curl_off_t dlnow
                             curl_off_t ultotal, curl_off_t ulnow) {
     (void)ultotal;
     (void)ulnow;
+    (void)dlnow;
     FileWriter *w = (FileWriter *)userdata;
-    if (dltotal > 0) {
+    long code = 0;
+    if (!w->curl ||
+        curl_easy_getinfo(w->curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK ||
+        code != 200L) {
+        return 0;
+    }
+    if (dltotal > 0 && (size_t)dltotal <= w->limit) {
         w->reported_total = (size_t)dltotal;
     }
-    if (w->cb && dlnow >= 0) {
-        size_t done = (size_t)dlnow > w->written ? (size_t)dlnow : w->written;
-        w->cb(done, w->reported_total, w->cb_ctx);
+    if (w->cb) {
+        w->cb(w->written, w->reported_total, w->cb_ctx);
     }
     return 0;
 }
@@ -202,8 +209,16 @@ int manager_https_download_file(const char *url,
         return -1;
     }
 
-    FILE *fp = fopen(tmp_path, "wb");
+    (void)unlink(tmp_path);
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+    if (fd < 0) {
+        set_err(err_buf, err_cap, "Unable to open temp file for writing");
+        return -1;
+    }
+    FILE *fp = fdopen(fd, "wb");
     if (!fp) {
+        close(fd);
+        (void)unlink(tmp_path);
         set_err(err_buf, err_cap, "Unable to open temp file for writing");
         return -1;
     }

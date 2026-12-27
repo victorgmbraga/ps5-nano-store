@@ -37,7 +37,7 @@ int wkal_runner_all_running(const wkal_payload_asset_t *payloads,
 
   for (size_t i = 0; i < count; i++) {
     const wkal_payload_asset_t *p = &payloads[i];
-    if (!p->deduplicate || !p->process_name) {
+    if (!p->deduplicate || !p->process_name || !p->process_name[0]) {
       return 0;
     }
     if (ops->find_pid(p->process_name) <= 0) {
@@ -56,12 +56,19 @@ static int prepare_payload_buffer(const wkal_payload_asset_t *p,
   *out_size = 0;
   *out_owned = NULL;
 
+  const char *label = p->name ? p->name : (p->process_name ? p->process_name : "payload");
+
   if (!p->data || p->stored_size == 0 || p->orig_size == 0) {
-    runner_logf(ops, "runner: %s payload asset is empty", p->name);
+    runner_logf(ops, "runner: %s payload asset is empty", label);
     return 0;
   }
 
   if (!p->compressed) {
+    if (p->stored_size < p->orig_size) {
+      runner_logf(ops, "runner: %s payload truncated (%zu < %zu)",
+                  label, p->stored_size, p->orig_size);
+      return 0;
+    }
     *out_elf = p->data;
     *out_size = p->orig_size;
     return 1;
@@ -70,16 +77,17 @@ static int prepare_payload_buffer(const wkal_payload_asset_t *p,
   uint8_t *buf = (uint8_t *)malloc(p->orig_size);
   if (!buf) {
     runner_logf(ops, "runner: out of memory inflating %s (%zu bytes)",
-                p->name, p->orig_size);
+                label, p->orig_size);
     return 0;
   }
 
   unsigned long destlen = (unsigned long)p->orig_size;
   unsigned long sourcelen = (unsigned long)p->stored_size;
   int err = puff(buf, &destlen, p->data, &sourcelen);
-  if (err != 0 || destlen != (unsigned long)p->orig_size) {
+  if (err != 0 || destlen != (unsigned long)p->orig_size ||
+      sourcelen != (unsigned long)p->stored_size) {
     runner_logf(ops, "runner: inflate failed for %s (err=%d, got=%lu, exp=%zu)",
-                p->name, err, destlen, p->orig_size);
+                label, err, destlen, p->orig_size);
     free(buf);
     return 0;
   }
@@ -114,7 +122,10 @@ int wkal_runner_execute(const wkal_payload_asset_t *payloads,
     uint8_t *owned_buf = NULL;
     int step_ok = 1;
 
-    if (!prepare_payload_buffer(p, ops, &elf, &elf_size, &owned_buf)) {
+    if (!p->process_name || !p->process_name[0]) {
+      runner_logf(ops, "runner: %s missing process_name", label);
+      step_ok = 0;
+    } else if (!prepare_payload_buffer(p, ops, &elf, &elf_size, &owned_buf)) {
       step_ok = 0;
     } else if (ops->sanity_check(elf, elf_size) != 0) {
       runner_logf(ops, "%s is corrupted",

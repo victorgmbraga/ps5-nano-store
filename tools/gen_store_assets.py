@@ -88,9 +88,12 @@ def build_inlined_html(template_path):
                     svg = svg[idx + 2 :].strip()
             svg_by_file[rel] = svg
 
+    marker = "/*[[ICONS_JSON]]*/{}"
+    if marker not in html:
+        raise SystemExit(f"Error: {template_path} is missing required placeholder {marker!r}")
     icon_dict = {k: svg_by_file[v] for k, v in icon_map.items()}
     icons_json = json.dumps(icon_dict, separators=(",", ":")).replace("</", "<\\/")
-    html = html.replace("/*[[ICONS_JSON]]*/{}", icons_json)
+    html = html.replace(marker, icons_json, 1)
     return html.encode("utf-8")
 
 

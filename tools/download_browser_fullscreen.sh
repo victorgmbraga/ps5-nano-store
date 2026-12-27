@@ -53,13 +53,14 @@ for attempt in range(5):
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             raw = resp.read()
-            if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+            if resp.headers.get("Content-Encoding", "").strip().lower() == "gzip":
                 raw = gzip.decompress(raw)
             data = raw
             break
     except Exception as exc:
         last_err = exc
-        time.sleep(1 + attempt)
+        if attempt + 1 < 5:
+            time.sleep(1 + attempt)
 
 if data is None:
     print(f"Error: failed to download {url} ({last_err}).", file=sys.stderr)

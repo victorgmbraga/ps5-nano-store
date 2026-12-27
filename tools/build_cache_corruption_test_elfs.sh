@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build test ELFs that simulate a corrupted WebKit AppCache.
 #
 # Produces:
@@ -18,7 +18,7 @@
 #   docker run --rm -v "$(pwd)":/src -w /src ps5-nano-store-sdk \
 #       bash tools/build_cache_corruption_test_elfs.sh
 
-set -e
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 build() {
@@ -26,8 +26,17 @@ build() {
     if [ -x /opt/ps5-payload-sdk/bin/prospero-clang ]; then
         make clean all "SIMULATE=$mode"
     else
-        echo "  (no local SDK - building via Docker ps5-nano-store-sdk)"
-        docker run --rm -v "$(pwd)":/src -w /src ps5-nano-store-sdk \
+        echo "  (no local SDK - building via Docker/Podman ps5-nano-store-sdk)"
+        local rt="${DOCKER:-$(command -v docker || command -v podman || true)}"
+        if [ -z "$rt" ]; then
+            echo "Error: neither docker nor podman was found in PATH." >&2
+            exit 1
+        fi
+        local user_args=()
+        if ! "$rt" --version 2>/dev/null | grep -qi podman; then
+            user_args=(-u "$(id -u):$(id -g)")
+        fi
+        "$rt" run --rm "${user_args[@]}" -v "$(pwd)":/src -w /src ps5-nano-store-sdk \
             make clean all "SIMULATE=$mode"
     fi
 }

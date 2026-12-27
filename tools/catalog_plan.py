@@ -266,11 +266,19 @@ def plan_store_release(
     if mode not in ("auto", "true", "false"):
         raise SystemExit(f"Error: invalid rebuild_catalog value {rebuild_catalog!r}")
 
+    diff = plan_catalog_update(
+        mode="changed",
+        changed_files=changed_set,
+        existing_manifest=existing_manifest,
+        catalog_tag=catalog_tag,
+        profiles=profiles,
+    )
+
     if mode == "true":
         return {
             "catalog_profiles": [p["id"] for p in utils],
             "engine_changed": engine_changed,
-            "removed": [],
+            "removed": diff["removed"],
             "reason": "forced",
         }
     if not existing_manifest:
@@ -284,17 +292,10 @@ def plan_store_release(
         return {
             "catalog_profiles": [p["id"] for p in utils],
             "engine_changed": True,
-            "removed": [],
+            "removed": diff["removed"],
             "reason": "engine-changed",
         }
 
-    diff = plan_catalog_update(
-        mode="changed",
-        changed_files=changed_set,
-        existing_manifest=existing_manifest,
-        catalog_tag=catalog_tag,
-        profiles=profiles,
-    )
     return {
         "catalog_profiles": diff["profiles"],
         "engine_changed": engine_changed,

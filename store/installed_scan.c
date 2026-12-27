@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "installed_scan.h"
 #include "manifest_parse.h"
@@ -40,11 +41,15 @@ int manager_scan_installed(const char *apps_root,
 
     char param_path[320];
     char meta_path[320];
-    snprintf(param_path, sizeof(param_path), "%s/%s/sce_sys/param.json", apps_root, title_id);
-    snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt", apps_root, title_id);
+    int pn = snprintf(param_path, sizeof(param_path), "%s/%s/sce_sys/param.json", apps_root, title_id);
+    int mn = snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt", apps_root, title_id);
+    if (pn <= 0 || (size_t)pn >= sizeof(param_path) ||
+        mn <= 0 || (size_t)mn >= sizeof(meta_path)) {
+        return -1;
+    }
 
     struct stat st;
-    if (stat(param_path, &st) != 0) {
+    if (stat(param_path, &st) != 0 || !S_ISREG(st.st_mode)) {
         return 0; /* Not installed */
     }
     out->installed = 1;
@@ -73,6 +78,9 @@ int manager_scan_installed(const char *apps_root,
                     snprintf(out->repo, sizeof(out->repo), "%s", v);
                 } else if (strcmp(k, "sha256") == 0) {
                     snprintf(out->sha256, sizeof(out->sha256), "%s", v);
+                    for (char *hp = out->sha256; *hp; hp++) {
+                        if (*hp >= 'A' && *hp <= 'F') *hp = (char)(*hp - 'A' + 'a');
+                    }
                 } else if (strcmp(k, "kind") == 0 && strcmp(v, "homebrew_zip") == 0) {
                     out->kind = MANAGER_KIND_HOMEBREW_ZIP;
                 }
@@ -217,11 +225,15 @@ int manager_write_meta(const char *apps_root,
                        const char *version) {
     if (!apps_root || !p || !version) return -1;
     char meta_path[320];
-    snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt",
-             apps_root, p->title_id);
+    char tmp_path[336];
+    int mn = snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt",
+                      apps_root, p->title_id);
+    if (mn <= 0 || (size_t)mn >= sizeof(meta_path)) return -1;
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", meta_path);
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp_path)) return -1;
 
     /* Preserve suppress_app_ids written by the profile's own installer ELF. */
-    char suppress_ids[64] = "";
+    char suppress_ids[128] = "";
     char prev[1024];
     size_t prev_len = 0;
     if (read_small_file(meta_path, prev, sizeof(prev), &prev_len) == 0 && prev_len > 0) {
@@ -238,7 +250,7 @@ int manager_write_meta(const char *apps_root,
         }
     }
 
-    FILE *f = fopen(meta_path, "wb");
+    FILE *f = fopen(tmp_path, "wb");
     if (!f) return -1;
     int rc = fprintf(f, "profile=%s\nversion=%s\ntitle_id=%s\napp_name=%s\n",
                      p->id, version, p->title_id, p->app_name);
@@ -254,9 +266,20 @@ int manager_write_meta(const char *apps_root,
     if (rc >= 0 && suppress_ids[0] != '\0') {
         rc = fprintf(f, "suppress_app_ids=%s\n", suppress_ids);
     }
-    if (fclose(f) != 0 || rc < 0) return -1;
+    int io_err = (rc < 0 || ferror(f) != 0);
+    if (fflush(f) != 0) io_err = 1;
+    if (!io_err && fsync(fileno(f)) != 0) io_err = 1;
+    if (fclose(f) != 0) io_err = 1;
+    if (io_err) {
+        (void)unlink(tmp_path);
+        return -1;
+    }
     if (p->kind == MANAGER_KIND_HOMEBREW_ZIP) {
-        (void)chmod(meta_path, 0777);
+        (void)chmod(tmp_path, 0777);
+    }
+    if (rename(tmp_path, meta_path) != 0) {
+        (void)unlink(tmp_path);
+        return -1;
     }
     return 0;
 }
