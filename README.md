@@ -47,7 +47,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   <tr>
     <td><img src="./assets/kstuff-ng-icon.svg" width="40" alt="Nano JB" /></td>
     <td><b><a href="https://github.com/victorgmbraga/ps5-nano-jb">Nano JB</a></b><br><sub>by victorgmbraga &middot; companion repo</sub></td>
-    <td><code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code> jailbreak (<a href="#nano-jb">details</a>)</td>
+    <td><code>kstuff-ng</code> + <code>ShadowMountPlus</code> + <code>nanoDNS</code> + loopback <code>elfldr</code> <code>127.0.0.1:9021</code> (<a href="#nano-jb">details</a>)</td>
     <td>— <sub>(built in <code>ps5-nano-jb</code>)</sub></td>
     <td><code>WKKS00001</code> / <code>18182</code></td>
   </tr>
@@ -173,7 +173,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   <tr>
     <td><img src="./assets/prosperostore-icon.svg" width="40" alt="ProsperoStore" /></td>
     <td><b>ProsperoStore</b><br><sub>by <a href="https://github.com/darkxex/ProsperoStore">darkxex</a> &middot; <code>v1.000.124</code></sub></td>
-    <td>Native PS5 homebrew app store (requires ShadowMountPlus &amp; <code>elfldr :9021</code>)</td>
+    <td>Native PS5 homebrew app store (works with Nano JB, or ShadowMountPlus &amp; <code>elfldr :9021</code>)</td>
     <td><code>prosperostore</code> <sub>(native PS5 ZIP)</sub></td>
     <td><code>PPSA99000</code> / <code>/data/homebrew</code></td>
   </tr>
@@ -181,11 +181,11 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
 
 > [!IMPORTANT]
 > - Launch **PS5 Linux** and **PSWloader** only from a clean reboot, never after **kstuff-ng** in the same boot.
-> - **PS4Mount** (and FPKG installs/launches) requires **Nano JB** (`kstuff-ng`) for fake PKG support. **ProsperoStore** is a native PS5 homebrew package extracted directly to `/data/homebrew/PPSA99000` (`0777`) and requires **ShadowMountPlus** (`1.7beta4+`, included in **Nano JB**) and **ELF Loader** (`:9021`). Every other Media-tab shortcut runs standalone.
+> - **PS4Mount** (and FPKG installs/launches) requires **Nano JB** (`kstuff-ng`) for fake PKG support. **ProsperoStore** is a native PS5 homebrew package extracted directly to `/data/homebrew/PPSA99000` (`0777`) and works out of the box with **Nano JB** (which bundles **ShadowMountPlus** `1.7beta4+` and a hardened loopback **ELF Loader** on `127.0.0.1:9021`), or with standalone **ShadowMountPlus** + **ELF Loader** (`:9021`). Every other Media-tab shortcut runs standalone.
 
 ### Nano JB
 
-**Nano JB** (`WKKS00001`) is an all-in-one jailbreak shortcut (`kstuff-ng` + `ShadowMountPlus` + `nanoDNS`) maintained in **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)**. It sits in the first slot of the **Games** tab, hides itself in RAM after launch, and sets the console DNS to `127.0.0.1` for `nanoDNS` automatically. Installing it also installs **Nano Store** (`WKMG00001`) if it is missing or outdated.
+**Nano JB** (`WKKS00001`) is an all-in-one jailbreak shortcut (`kstuff-ng` + `ShadowMountPlus` + `nanoDNS` + hardened loopback `elfldr` on `127.0.0.1:9021`) maintained in **[victorgmbraga/ps5-nano-jb](https://github.com/victorgmbraga/ps5-nano-jb)**. It sits in the first slot of the **Games** tab, hides itself in RAM after launch, and sets the console DNS to `127.0.0.1` for `nanoDNS` automatically. Installing it also installs **Nano Store** (`WKMG00001`) if it is missing or outdated.
 
 Install or update it in any of these ways:
 

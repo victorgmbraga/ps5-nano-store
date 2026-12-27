@@ -6,7 +6,7 @@
   "title_id": "PPSA99000",
   "placement": "games",
   "icon": "assets/prosperostore-icon.svg",
-  "summary": "Native PS5 homebrew app store (requires ShadowMountPlus & elfldr :9021)",
+  "summary": "Native PS5 homebrew app store (requires Nano JB, or ShadowMountPlus & elfldr :9021)",
   "package": {
     "name": "ProsperoStore",
     "repo": "darkxex/ProsperoStore",
