@@ -102,6 +102,27 @@ def build_zip_fixtures(tmp):
     with open(lfh_zip, "wb") as f:
         f.write(lraw)
 
+    # 10. Excessively nested path (> 16 segments) must be rejected before extraction
+    deep_zip = os.path.join(tmp, "deep_nest.zip")
+    deep_rel = "PPSA99000/" + "/".join(f"d{i}" for i in range(17)) + "/file.bin"
+    with zipfile.ZipFile(deep_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("PPSA99000/eboot.bin", b"\x7fELFDEEP")
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+        zf.writestr(deep_rel, b"too-deep")
+
+    # 11. LFH encrypted bit set while central directory flag is 0
+    lfh_enc_zip = os.path.join(tmp, "lfh_encrypted.zip")
+    with zipfile.ZipFile(lfh_enc_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("PPSA99000/eboot.bin", b"LFH_ENCRYPTED_BIT")
+        zf.writestr("PPSA99000/sce_sys/param.json", b'{"titleId":"PPSA99000","titleName":"ProsperoStore"}')
+    with open(lfh_enc_zip, "rb") as f:
+        eraw = bytearray(f.read())
+    elfh_idx = eraw.find(b"PK\x03\x04")
+    assert elfh_idx != -1
+    eraw[elfh_idx + 6] |= 0x01
+    with open(lfh_enc_zip, "wb") as f:
+        f.write(eraw)
+
 
 def main():
     sources = [

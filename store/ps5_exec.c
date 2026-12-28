@@ -179,21 +179,25 @@ static int spawn_and_wait_elf(const uint8_t *elf_buf,
     }
 
     if (!exited) {
+        int reaped = 0;
         if (aborted) {
             (void)kill(child, SIGTERM);
             for (int t = 0; t < 15; t++) {
                 usleep(200000);
                 pid_t w = waitpid(child, NULL, WNOHANG);
                 if (w == child || (w < 0 && errno == ECHILD && kill(child, 0) != 0 && errno == ESRCH)) {
+                    reaped = 1;
                     break;
                 }
             }
         }
-        (void)kill(child, SIGKILL);
-        for (int reap = 0; reap < 10; reap++) {
-            pid_t w = waitpid(child, NULL, WNOHANG);
-            if (w == child || (w < 0 && errno == ECHILD)) break;
-            usleep(100000);
+        if (!reaped) {
+            (void)kill(child, SIGKILL);
+            for (int reap = 0; reap < 10; reap++) {
+                pid_t w = waitpid(child, NULL, WNOHANG);
+                if (w == child || (w < 0 && errno == ECHILD)) break;
+                usleep(100000);
+            }
         }
         /* If Nano JB (wkks.elf) timed out or was interrupted while running its
          * bundled Nano Store companion installer (wkmn.elf), stop the grandchild

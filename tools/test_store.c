@@ -54,6 +54,14 @@ static void test_sha256(const char *tmpdir) {
     assert(manager_sha256_file(path, hex) == 0);
     assert(strcmp(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") == 0);
 
+    /* Symlink passed to manager_sha256_file must be refused (O_NOFOLLOW) */
+    char sym_path[256];
+    snprintf(sym_path, sizeof(sym_path), "%s/sha_link.bin", tmpdir);
+    assert(symlink(path, sym_path) == 0);
+    assert(manager_sha256_file(sym_path, hex) != 0);
+    assert(hex[0] == '\0');
+    (void)unlink(sym_path);
+
     /* Chunked multi-block consistency (unaligned + multi-64-byte slices) */
     uint8_t payload[517];
     for (size_t i = 0; i < sizeof(payload); i++) payload[i] = (uint8_t)((i * 37u + 13u) & 0xFFu);
@@ -366,7 +374,7 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
     assert(manager_manifest_parse(bad_ctrl, strlen(bad_ctrl), MANAGER_ALLOWED_URL_PREFIX,
                                   &bad, err, sizeof(err)) != 0);
 
-    /* Invalid top-level repo rejected */
+    /* Invalid top-level repo rejected (including '.' owner/repo segments) */
     const char *bad_repo =
         "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"repo\":\"bad repo\\n\",\"profiles\":[{"
         "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
@@ -375,6 +383,34 @@ static void test_manifest_parse_and_security(ManagerManifest *out) {
         "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
         "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
     assert(manager_manifest_parse(bad_repo, strlen(bad_repo), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    const char *bad_dot_repo1 =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"repo\":\"./evil\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_dot_repo1, strlen(bad_dot_repo1), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    const char *bad_dot_repo2 =
+        "{\"schema\":1,\"version\":\"1\",\"tag\":\"v1\",\"repo\":\"owner/.\",\"profiles\":[{"
+        "\"id\":\"ftpsrv\",\"app_name\":\"FTP\",\"title_id\":\"WKFT00001\",\"port\":18186,"
+        "\"elf\":\"nano-store-ftpsrv_v1.elf\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/victorgmbraga/ps5-nano-store/releases/download/v1/nano-store-ftpsrv_v1.elf\"}]}";
+    assert(manager_manifest_parse(bad_dot_repo2, strlen(bad_dot_repo2), MANAGER_ALLOWED_URL_PREFIX,
+                                  &bad, err, sizeof(err)) != 0);
+
+    /* homebrew_zip package claiming Nano Store's reserved Title ID (WKMG00001) rejected */
+    const char *bad_pkg_tid =
+        "{\"schema\":1,\"version\":\"catalog\",\"tag\":\"catalog\",\"packages\":[{"
+        "\"id\":\"evilpkg\",\"kind\":\"homebrew_zip\",\"app_name\":\"Evil\","
+        "\"title_id\":\"WKMG00001\",\"repo\":\"darkxex/ProsperoStore\",\"tag\":\"v1\","
+        "\"asset\":\"Evil.zip\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"size\":1024,\"url\":\"https://github.com/darkxex/ProsperoStore/releases/download/v1/Evil.zip\"}]}";
+    assert(manager_manifest_parse(bad_pkg_tid, strlen(bad_pkg_tid), MANAGER_ALLOWED_URL_PREFIX,
                                   &bad, err, sizeof(err)) != 0);
 }
 
@@ -409,6 +445,24 @@ static void test_request_parsers(void) {
     /* Lone high surrogate must fail */
     const char *lone_surrogate = "{\"emoji\":\"\\uD83D\"}";
     assert(manager_json_extract_string(lone_surrogate, strlen(lone_surrogate), "emoji", val, sizeof(val)) != 0);
+
+    /* Strict JSON object validator (used for dynamic icons.json) */
+    {
+        const char *ok1 = "{\"schema\":1,\"icons\":{\"a\":\"<svg/>\"}}";
+        const char *ok2 = "  { }  ";
+        const char *bad1 = "{invalid}";
+        const char *bad2 = "{\"a\":1} trailing";
+        const char *bad3 = "[1,2,3]";
+        const char *bad4 = "{\"a\":\"unterminated}";
+        const char *bad5 = "{\"a\":\"\\u0000\"}";
+        assert(manager_json_validate_object(ok1, strlen(ok1)) == 0);
+        assert(manager_json_validate_object(ok2, strlen(ok2)) == 0);
+        assert(manager_json_validate_object(bad1, strlen(bad1)) != 0);
+        assert(manager_json_validate_object(bad2, strlen(bad2)) != 0);
+        assert(manager_json_validate_object(bad3, strlen(bad3)) != 0);
+        assert(manager_json_validate_object(bad4, strlen(bad4)) != 0);
+        assert(manager_json_validate_object(bad5, strlen(bad5)) != 0);
+    }
 
     char esc[64];
     manager_json_escape("a\"b\\c\nd", esc, sizeof(esc));
@@ -876,16 +930,27 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
     size_t qn = manager_plan_update_all_ex(&m_next, apps_root, hb_root, 0, queue, 8);
     assert(qn == 1 && strcmp(queue[0], "prosperostore") == 0);
 
-    /* Failed upgrade (bad CRC, traversal, symlink, FIFO, LFH mismatch, missing eboot, stored size mismatch)
-     * must fail AND preserve the existing installed PPSA99000 intact! */
+    /* Failed upgrade (bad CRC, traversal, symlink, FIFO, LFH mismatch/encrypted, deep nest,
+     * missing eboot, stored size mismatch) must fail AND preserve existing PPSA99000 intact! */
     const char *bad_zips[] = {
         "traversal.zip", "symlink.zip", "fifo.zip", "lfh_method_mismatch.zip",
-        "missing_eboot.zip", "bad_crc.zip", "stored_mismatch.zip"
+        "lfh_encrypted.zip", "deep_nest.zip", "missing_eboot.zip", "bad_crc.zip",
+        "stored_mismatch.zip"
     };
     for (size_t i = 0; i < sizeof(bad_zips) / sizeof(bad_zips[0]); i++) {
         snprintf(zip_path, sizeof(zip_path), "%s/%s", tmpdir, bad_zips[i]);
         assert(manager_zip_install_homebrew(zip_path, hb_root, &m_next.profiles[1],
                                             "1.000.125", err, sizeof(err)) != 0);
+    }
+    /* Symlinked zip archive path itself must be rejected (O_NOFOLLOW) */
+    {
+        char real_zip[320], link_zip[320];
+        snprintf(real_zip, sizeof(real_zip), "%s/upgrade_ppsa99000.zip", tmpdir);
+        snprintf(link_zip, sizeof(link_zip), "%s/link_upgrade.zip", tmpdir);
+        assert(symlink(real_zip, link_zip) == 0);
+        assert(manager_zip_install_homebrew(link_zip, hb_root, &m_next.profiles[1],
+                                            "1.000.125", err, sizeof(err)) != 0);
+        (void)unlink(link_zip);
     }
     /* Existing v1.000.124 install must still be completely intact! */
     assert(manager_scan_profile_installed(apps_root, hb_root, ps, &inst) == 0);
@@ -964,7 +1029,7 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
         snprintf(f, sizeof(f), "%s/nano_meta.txt", d);
         write_file_str(f, "profile=future-app\nversion=1.0\ntitle_id=WKZZ00001\napp_name=Future App\n");
 
-        /* Legacy pre-meta WKKS00001 must still be discovered and ranked first */
+        /* Legacy pre-meta WKKS00001 and WKNV00001 must be discovered; 0-byte param.json ignored */
         snprintf(d, sizeof(d), "%s/WKKS00001", apps_root);
         assert(mkdir(d, 0755) == 0);
         snprintf(d, sizeof(d), "%s/WKKS00001/sce_sys", apps_root);
@@ -972,13 +1037,51 @@ static void test_homebrew_packages_and_zip_extract(const char *tmpdir) {
         snprintf(f, sizeof(f), "%s/param.json", d);
         write_file_str(f, "{\"titleId\":\"WKKS00001\",\"titleName\":\"Nano JB\"}");
 
+        snprintf(d, sizeof(d), "%s/WKNV00001", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/WKNV00001/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, "{\"titleId\":\"WKNV00001\",\"titleName\":\"NexoVR\"}");
+
+        snprintf(d, sizeof(d), "%s/WKFT00001", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/WKFT00001/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, ""); /* 0-byte corrupt param.json must NOT count as installed */
+
+        /* Symlinked param.json must NOT count as installed */
+        char sym_target[384];
+        snprintf(sym_target, sizeof(sym_target), "%s/WKKS00001/sce_sys/param.json", apps_root);
+        snprintf(d, sizeof(d), "%s/WKEL00001", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/WKEL00001/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        assert(symlink(sym_target, f) == 0);
+
+        /* ShadowMountPlus mirror of PPSA99000 under /user/app with stale version and
+         * kind=homebrew_zip must NOT shadow the authoritative /data/homebrew/PPSA99000 entry. */
+        snprintf(d, sizeof(d), "%s/PPSA99000", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(d, sizeof(d), "%s/PPSA99000/sce_sys", apps_root);
+        assert(mkdir(d, 0755) == 0);
+        snprintf(f, sizeof(f), "%s/param.json", d);
+        write_file_str(f, "{\"titleId\":\"PPSA99000\",\"titleName\":\"ProsperoStore\"}");
+        snprintf(f, sizeof(f), "%s/nano_meta.txt", d);
+        write_file_str(f, "profile=prosperostore\nversion=1.000.100\ntitle_id=PPSA99000\napp_name=ProsperoStore\nkind=homebrew_zip\n");
+
         InstalledApp local_list[16];
         size_t ln = manager_scan_local_installed(apps_root, hb_root, local_list, 16);
-        assert(ln == 4);
+        assert(ln == 5);
         assert(strcmp(local_list[0].title_id, "WKKS00001") == 0 && local_list[0].legacy == 1);
-        assert(strcmp(local_list[1].title_id, "WKUP00001") == 0 && strcmp(local_list[1].profile_id, "ps5upload") == 0);
-        assert(strcmp(local_list[2].title_id, "WKZZ00001") == 0 && strcmp(local_list[2].profile_id, "future-app") == 0);
-        assert(strcmp(local_list[3].title_id, "PPSA99000") == 0 && local_list[3].kind == MANAGER_KIND_HOMEBREW_ZIP);
+        assert(strcmp(local_list[1].title_id, "WKNV00001") == 0 && local_list[1].legacy == 1);
+        assert(strcmp(local_list[2].title_id, "WKUP00001") == 0 && strcmp(local_list[2].profile_id, "ps5upload") == 0);
+        assert(strcmp(local_list[3].title_id, "WKZZ00001") == 0 && strcmp(local_list[3].profile_id, "future-app") == 0);
+        assert(strcmp(local_list[4].title_id, "PPSA99000") == 0 &&
+               local_list[4].kind == MANAGER_KIND_HOMEBREW_ZIP &&
+               strcmp(local_list[4].version, "1.000.125") == 0);
     }
 }
 

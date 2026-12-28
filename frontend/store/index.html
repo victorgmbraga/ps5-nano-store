@@ -668,6 +668,7 @@
       'disk-space-analyzer': 'igorwojda',
       'date-time-sync': 'kerrdec97',
       'ps5upload': 'PhantomPtr',
+      'nexovr': 'LPZ',
       'prosperostore': 'darkxex'
     };
 
@@ -680,7 +681,9 @@
       exited: false,
       pollTimer: null,
       pollSeq: 0,
-      iconsLoadedForStamp: ''
+      iconsLoadedForStamp: '',
+      iconsRetryStamp: '',
+      iconsRetryCount: 0
     };
 
     var isDemo = false;
@@ -691,10 +694,17 @@
       }
     } catch (_) {}
 
+    var hasOwn = Object.prototype.hasOwnProperty;
+
+    function isSafeIconKey(k) {
+      return typeof k === 'string' && k.length > 0 &&
+        k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+    }
+
     function iconUri(id) {
-      var key = (id && ICONS[id]) ? id : 'icon';
-      if (!ICON_URI_CACHE[key]) {
-        var svg = ICONS[key] || '';
+      var key = (isSafeIconKey(id) && hasOwn.call(ICONS, id) && ICONS[id]) ? id : 'icon';
+      if (!hasOwn.call(ICON_URI_CACHE, key)) {
+        var svg = hasOwn.call(ICONS, key) ? (ICONS[key] || '') : '';
         ICON_URI_CACHE[key] = svg
           ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
           : '';
@@ -731,8 +741,26 @@
       return (s.charAt(0) === 'v' || s.charAt(0) === 'V') ? s : ('v' + s);
     }
 
+    function isSafeDynamicSvg(svg) {
+      if (typeof svg !== 'string') return false;
+      var trimmed = svg.trim();
+      var lower = trimmed.toLowerCase();
+      if (trimmed.indexOf('<svg') !== 0) return false;
+      if (lower.indexOf('<script') !== -1 ||
+          lower.indexOf('<foreignobject') !== -1 ||
+          lower.indexOf('javascript:') !== -1 ||
+          /\son[a-z]+\s*=/.test(lower)) {
+        return false;
+      }
+      return true;
+    }
+
     function fetchDynamicIcons(stamp) {
       if (isDemo || !stamp || state.iconsLoadedForStamp === stamp) return;
+      if (state.iconsRetryStamp !== stamp) {
+        state.iconsRetryStamp = stamp;
+        state.iconsRetryCount = 0;
+      }
       state.iconsLoadedForStamp = stamp;
       fetch('/api/icons', { cache: 'no-store' })
         .then(function (r) {
@@ -745,16 +773,12 @@
           var keys = Object.keys(data.icons);
           for (var i = 0; i < keys.length; i++) {
             var k = keys[i];
+            if (!isSafeIconKey(k)) continue;
             var svg = data.icons[k];
-            if (typeof svg === 'string') {
-              var trimmed = svg.trim();
-              if (trimmed.indexOf('<svg') === 0 &&
-                  trimmed.toLowerCase().indexOf('<script') === -1 &&
-                  ICONS[k] !== svg) {
-                ICONS[k] = svg;
-                delete ICON_URI_CACHE[k];
-                changed = true;
-              }
+            if (isSafeDynamicSvg(svg) && (!hasOwn.call(ICONS, k) || ICONS[k] !== svg)) {
+              ICONS[k] = svg;
+              delete ICON_URI_CACHE[k];
+              changed = true;
             }
           }
           if (changed) {
@@ -762,7 +786,8 @@
           }
         })
         .catch(function () {
-          if (state.iconsLoadedForStamp === stamp) {
+          if (state.iconsLoadedForStamp === stamp && state.iconsRetryCount < 1) {
+            state.iconsRetryCount++;
             state.iconsLoadedForStamp = '';
           }
         });
@@ -1205,6 +1230,21 @@
         WKPW00001: 'pswloader',
         WKLN00001: 'ps5-linux',
         WKEL00001: 'elfldr',
+        WKFT00001: 'ftpsrv',
+        WKWS00001: 'websrv',
+        WKSM00001: 'ps5-smbd',
+        WKFM00001: 'web-file-manager',
+        WKSV00001: 'ps5save',
+        WKPK00001: 'pkg-manager',
+        WKGS00001: 'garlic-savemgr',
+        WKPB00001: 'prefbar',
+        WKCR00001: 'cheatrunner',
+        WKAD00001: 'ps5-app-dumper',
+        WKPM00001: 'ps4mount',
+        WKDA00001: 'disk-space-analyzer',
+        WKDT00001: 'date-time-sync',
+        WKUP00001: 'ps5upload',
+        WKNV00001: 'nexovr',
         PPSA99000: 'prosperostore'
       };
       var cards = [];
@@ -1334,6 +1374,8 @@
       if (isBusy()) return;
       state.flash = null;
       state.iconsLoadedForStamp = '';
+      state.iconsRetryStamp = '';
+      state.iconsRetryCount = 0;
       state.busyRequest = true;
       renderAll();
       apiPost('/api/refresh', {}).then(function (res) {
@@ -1455,7 +1497,7 @@
       state.selectedApps = {};
       for (var i = 0; i < profiles.length; i++) {
         var p = profiles[i];
-        var tid = (p.kind || 'shortcut') + ':' + (p.title_id || p.id);
+        var tid = p.title_id || p.id;
         if (!seenTids[tid]) {
           seenTids[tid] = true;
           state.selectedApps[p.id] = true;

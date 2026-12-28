@@ -14,6 +14,7 @@
 #include "assets_cacert_pem.h"
 #include "http_server.h"
 #include "net_client.h"
+#include "wkali_version.h"
 
 typedef struct {
     CURL *curl;
@@ -126,10 +127,11 @@ static CURLcode configure_common_https(CURL *curl, const char *url,
     SETOPT(CURLOPT_NOSIGNAL, 1L);
     SETOPT(CURLOPT_CONNECTTIMEOUT, connect_timeout);
     SETOPT(CURLOPT_TIMEOUT, timeout);
-    SETOPT(CURLOPT_USERAGENT, "ps5-nano-store/1.0");
+    SETOPT(CURLOPT_USERAGENT, "ps5-nano-store/" WKAL_FULL_VERSION);
     SETOPT(CURLOPT_FOLLOWLOCATION, 1L);
     SETOPT(CURLOPT_MAXREDIRS, 5L);
     SETOPT(CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)max_bytes);
+    SETOPT(CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
     SETOPT(CURLOPT_SSL_VERIFYPEER, 1L);
     SETOPT(CURLOPT_SSL_VERIFYHOST, 2L);
 
@@ -229,7 +231,14 @@ int manager_https_download_file(const char *url,
     }
 
     (void)unlink(tmp_path);
-    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+    int open_flags = O_WRONLY | O_CREAT | O_EXCL;
+#ifdef O_NOFOLLOW
+    open_flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    open_flags |= O_CLOEXEC;
+#endif
+    int fd = open(tmp_path, open_flags, 0644);
     if (fd < 0) {
         set_err(err_buf, err_cap, "Unable to open temp file for writing");
         return -1;

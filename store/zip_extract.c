@@ -28,6 +28,8 @@
 #define ZIP_EOCD_SCAN_LIMIT     65557u
 #define ZIP_IO_CHUNK            65536u
 #define ZIP_MAX_PATH_LEN        384u
+#define ZIP_MAX_PATH_DEPTH      16u
+#define ZIP_MAX_REMOVE_DEPTH    32
 
 static void set_err(char *buf, size_t cap, const char *msg) {
     if (buf && cap > 0) snprintf(buf, cap, "%s", msg);
@@ -89,7 +91,7 @@ static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t len) {
 }
 
 static int remove_tree_safe(const char *path, int depth) {
-    if (depth > 16) return -1;
+    if (depth > ZIP_MAX_REMOVE_DEPTH) return -1;
     struct stat st;
     if (lstat(path, &st) != 0) {
         return errno == ENOENT ? 0 : -1;
@@ -270,9 +272,12 @@ static int sanitize_zip_entry(const char *raw_name,
     }
     if (raw_len == 0) return -1;
 
-    /* Validate every path segment against ".", "..", and empty segments ("//"). */
+    /* Validate every path segment against ".", "..", empty segments ("//"),
+     * and excessive nesting depth so remove_tree_safe() can always clean up. */
+    size_t depth = 0;
     const char *seg = name;
     while (*seg) {
+        if (++depth > ZIP_MAX_PATH_DEPTH) return -1;
         const char *slash = strchr(seg, '/');
         size_t slen = slash ? (size_t)(slash - seg) : strlen(seg);
         if (slen == 0) return -1;
@@ -480,8 +485,27 @@ int manager_zip_extract_to_dir(const char *zip_path,
         return -1;
     }
 
-    FILE *zf = fopen(zip_path, "rb");
+    int open_flags = O_RDONLY;
+#ifdef O_NOFOLLOW
+    open_flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    open_flags |= O_CLOEXEC;
+#endif
+    int zfd = open(zip_path, open_flags);
+    if (zfd < 0) {
+        set_err(err_buf, err_cap, "Unable to open ZIP archive");
+        return -1;
+    }
+    struct stat zst;
+    if (fstat(zfd, &zst) != 0 || !S_ISREG(zst.st_mode)) {
+        close(zfd);
+        set_err(err_buf, err_cap, "ZIP archive is not a regular file");
+        return -1;
+    }
+    FILE *zf = fdopen(zfd, "rb");
     if (!zf) {
+        close(zfd);
         set_err(err_buf, err_cap, "Unable to open ZIP archive");
         return -1;
     }
@@ -684,6 +708,11 @@ int manager_zip_extract_to_dir(const char *zip_path,
             rc = -1;
             break;
         }
+        if ((rd_u16(lfh + 6) & 1u) != 0u) {
+            set_err(err_buf, err_cap, "Encrypted ZIP entries are not supported");
+            rc = -1;
+            break;
+        }
         if (rd_u16(lfh + 8) != method) {
             set_err(err_buf, err_cap, "ZIP local header compression method mismatch");
             rc = -1;
@@ -757,7 +786,10 @@ int manager_zip_install_homebrew(const char *zip_path,
         return -1;
     }
 
-    (void)remove_tree_safe(staging_dir, 0);
+    if (remove_tree_safe(staging_dir, 0) != 0) {
+        set_err(err_buf, err_cap, "Failed clearing previous staging directory");
+        return -1;
+    }
 
     if (manager_zip_extract_to_dir(zip_path, staging_dir, p->zip_root, err_buf, err_cap) != 0) {
         (void)remove_tree_safe(staging_dir, 0);
@@ -828,7 +860,11 @@ int manager_zip_install_homebrew(const char *zip_path,
     /* Atomically swap staging_dir into final_dir, keeping backup until success. */
     int had_existing = (lstat(final_dir, &st) == 0);
     if (had_existing) {
-        (void)remove_tree_safe(backup_dir, 0);
+        if (remove_tree_safe(backup_dir, 0) != 0) {
+            (void)remove_tree_safe(staging_dir, 0);
+            set_err(err_buf, err_cap, "Failed clearing previous backup directory");
+            return -1;
+        }
         if (rename(final_dir, backup_dir) != 0) {
             (void)remove_tree_safe(staging_dir, 0);
             set_err(err_buf, err_cap, "Failed backing up previous installation");

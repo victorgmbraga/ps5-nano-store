@@ -144,7 +144,7 @@ static int sb_reserve(StrBuf *sb, size_t extra) {
     return 0;
 }
 
-static void sb_appendf(StrBuf *sb, const char *fmt, ...) {
+static __attribute__((format(printf, 2, 3))) void sb_appendf(StrBuf *sb, const char *fmt, ...) {
     if (sb->failed) return;
     va_list ap, ap2;
     va_start(ap, fmt);
@@ -314,8 +314,8 @@ static void *refresh_worker(void *arg) {
                                  icons_raw[icons_len - 1] == '\r' || icons_raw[icons_len - 1] == '\n')) {
             icons_raw[--icons_len] = '\0';
         }
-        if (icons_len >= 2 && icons_raw[0] == '{' && icons_raw[icons_len - 1] == '}' &&
-            memchr(icons_raw, '\0', icons_len) == NULL) {
+        if (icons_len >= 2 && memchr(icons_raw, '\0', icons_len) == NULL &&
+            manager_json_validate_object(icons_raw, icons_len) == 0) {
             pthread_mutex_lock(&g_lock);
             free(g_icons_json);
             g_icons_json = icons_raw;
@@ -323,6 +323,7 @@ static void *refresh_worker(void *arg) {
             icons_raw = NULL;
             installer_log("[WKMG] Dynamic catalog icons loaded (%zu bytes)\n", icons_len);
         } else {
+            installer_log("[WKMG] Rejected malformed icons.json (%zu bytes)\n", icons_len);
             free(icons_raw);
             icons_raw = NULL;
         }
@@ -570,7 +571,7 @@ static void *batch_worker(void *arg) {
                     struct stat st;
                     snprintf(param_path, sizeof(param_path), "%s/%s/sce_sys/param.json",
                              MANAGER_APPS_ROOT, p->title_id);
-                    if (stat(param_path, &st) == 0 && S_ISREG(st.st_mode)) {
+                    if (lstat(param_path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
                         const char *target_ver = p->version[0] ? p->version : args->version;
                         int verified = 1;
                         if (run_rc == 1) {

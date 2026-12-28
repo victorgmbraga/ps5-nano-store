@@ -23,8 +23,26 @@ static void trim_crlf(char *s) {
 }
 
 static int read_small_file(const char *path, char *buf, size_t cap, size_t *out_len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return -1;
+    if (!path || !buf || cap < 2) return -1;
+    int open_flags = O_RDONLY;
+#ifdef O_NOFOLLOW
+    open_flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    open_flags |= O_CLOEXEC;
+#endif
+    int fd = open(path, open_flags);
+    if (fd < 0) return -1;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
+    }
+    FILE *f = fdopen(fd, "rb");
+    if (!f) {
+        close(fd);
+        return -1;
+    }
     size_t n = fread(buf, 1, cap - 1, f);
     int err = ferror(f);
     fclose(f);
@@ -51,8 +69,8 @@ int manager_scan_installed(const char *apps_root,
     }
 
     struct stat st;
-    if (stat(param_path, &st) != 0 || !S_ISREG(st.st_mode)) {
-        return 0; /* Not installed */
+    if (lstat(param_path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        return 0; /* Not installed or corrupt/empty/symlinked param.json */
     }
     out->installed = 1;
 
@@ -132,6 +150,7 @@ static int is_valid_local_title_id(const char *tid) {
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return 0;
     }
     if (tid[9] != '\0') return 0;
+    if (strncmp(tid, "NPXS", 4) == 0) return 0;
     if (strcmp(tid, "WKAL00001") == 0 || strcmp(tid, "WKRL00001") == 0) return 0;
     return 1;
 }
@@ -142,7 +161,7 @@ static int is_known_legacy_shortcut_tid(const char *tid) {
         "WKEL00001", "WKFT00001", "WKWS00001", "WKSM00001",
         "WKFM00001", "WKSV00001", "WKPK00001", "WKGS00001",
         "WKPB00001", "WKCR00001", "WKAD00001", "WKPM00001",
-        "WKDA00001", "WKDT00001", "WKUP00001"
+        "WKDA00001", "WKDT00001", "WKUP00001", "WKNV00001"
     };
     for (size_t i = 0; i < sizeof(k_known) / sizeof(k_known[0]); i++) {
         if (strcmp(tid, k_known[i]) == 0) return 1;
@@ -190,7 +209,8 @@ static void scan_local_root(const char *root,
         char meta_path[320];
         struct stat st;
         int n = snprintf(meta_path, sizeof(meta_path), "%s/%s/sce_sys/nano_meta.txt", root, tid);
-        int has_meta = (n > 0 && (size_t)n < sizeof(meta_path) && stat(meta_path, &st) == 0);
+        int has_meta = (n > 0 && (size_t)n < sizeof(meta_path) &&
+                        lstat(meta_path, &st) == 0 && S_ISREG(st.st_mode));
         if (!has_meta) {
             if (kind == MANAGER_KIND_SHORTCUT && !is_known_legacy_shortcut_tid(tid)) {
                 continue;
@@ -202,6 +222,12 @@ static void scan_local_root(const char *root,
 
         InstalledApp inst;
         if (manager_scan_installed(root, tid, &inst) == 0 && inst.installed) {
+            /* Skip ShadowMountPlus mirrors of native homebrew packages under
+             * /user/app/ so the authoritative /data/homebrew/ scan reports the
+             * true kind=homebrew_zip and latest installed version. */
+            if (kind == MANAGER_KIND_SHORTCUT && inst.kind == MANAGER_KIND_HOMEBREW_ZIP) {
+                continue;
+            }
             inst.kind = kind;
             if (kind == MANAGER_KIND_HOMEBREW_ZIP && inst.profile_id[0] == '\0' &&
                 strcmp(tid, "PPSA99000") == 0) {

@@ -67,7 +67,7 @@ int main(void) {
             break;
         }
         int gone = 0;
-        for (int t = 0; t < 20; t++) {
+        for (int t = 0; t < 50; t++) {
             usleep(100000);
             if (kill(prev, 0) != 0 && errno == ESRCH) {
                 gone = 1;

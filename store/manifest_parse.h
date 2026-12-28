@@ -37,5 +37,9 @@ int manager_json_extract_string(const char *json,
                                 char *out,
                                 size_t out_cap);
 
+/* Validate that json[0..json_len) is a single syntactically valid JSON object
+ * with no trailing data. Returns 0 on success, -1 on error. */
+int manager_json_validate_object(const char *json, size_t json_len);
+
 /* Append a JSON-escaped string (without surrounding quotes) to dst. */
 size_t manager_json_escape(const char *src, char *dst, size_t dst_cap);

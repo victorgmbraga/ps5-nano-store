@@ -334,6 +334,7 @@ static int valid_repo_slug(const char *s) {
     if (!slash || slash == s || slash[1] == '\0') return 0;
     if (strchr(slash + 1, '/') != NULL) return 0;
     if (strstr(s, "..") != NULL) return 0;
+    if ((slash - s == 1 && s[0] == '.') || strcmp(slash + 1, ".") == 0) return 0;
     for (const char *p = s; *p; p++) {
         unsigned char ch = (unsigned char)*p;
         if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
@@ -623,7 +624,8 @@ static int parse_package_obj(JsonCursor *c,
     }
     if (!valid_title_id(p->title_id) ||
         strncmp(p->title_id, "NPXS", 4) == 0 ||
-        strcmp(p->title_id, "WKKS00001") == 0) {
+        strcmp(p->title_id, "WKKS00001") == 0 ||
+        strcmp(p->title_id, "WKMG00001") == 0) {
         set_err(err_buf, err_cap, "Invalid or reserved title_id in package");
         return -1;
     }
@@ -1035,6 +1037,16 @@ int manager_json_extract_string(const char *json,
     if (!json || json_len == 0 || !key || !out || out_cap == 0) return -1;
     JsonCursor c = { json, json + json_len };
     return find_string_recursive(&c, key, out, out_cap, 0) == 1 ? 0 : -1;
+}
+
+int manager_json_validate_object(const char *json, size_t json_len) {
+    if (!json || json_len < 2) return -1;
+    JsonCursor c = { json, json + json_len };
+    skip_ws(&c);
+    if (c.p >= c.end || *c.p != '{') return -1;
+    if (skip_value(&c, 0) != 0) return -1;
+    skip_ws(&c);
+    return (c.p == c.end) ? 0 : -1;
 }
 
 size_t manager_json_escape(const char *src, char *dst, size_t dst_cap) {
