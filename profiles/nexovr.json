@@ -1,0 +1,19 @@
+{
+  "id": "nexovr",
+  "app_name": "NexoVR",
+  "author": "LPZ",
+  "title_id": "WKNV00001",
+  "port": 18202,
+  "thread_name": "wknv.elf",
+  "elf_prefix": "nano-store-nexovr",
+  "icon": "assets/nexovr-icon.svg",
+  "payload": {
+    "name": "NexoVR",
+    "process_name": "nexovr.elf",
+    "repo": "Lilpez/NexoVR",
+    "tag": "v1.0.1",
+    "asset": "NexoVR-PS5.elf",
+    "sha256": "83c5f527422cbcca4e6a09677c04685f539d71f3e2772e69ad9c4b1768cc0206",
+    "deduplicate": true
+  }
+}

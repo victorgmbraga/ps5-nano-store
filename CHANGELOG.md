@@ -40,6 +40,7 @@
 
 ## Catalog Updates (rolling `catalog` release — no Store binary bump required)
 
+* Added **NexoVR** (`nexovr`, `WKNV00001`, `:18202`) by **LPZ** (`Lilpez/NexoVR` `v1.0.1`, `NexoVR-PS5.elf`) with a custom SVG icon (`assets/nexovr-icon.svg`) for playing PS VR2 (and experimental PS VR1) games on Meta Quest.
 * Updated **PSWloader** (`v1.4.1` → `v1.4.12`), **PS5Upload** (`v14.0.1` → `v14.0.2`), **PrefBar** (`v0.4.0` → `v0.4.1`), and **Garlic Save Manager** (`v2.0.8` → `v2.0.8-sdk-src`).
 * Added **PS5Upload** (`ps5upload`, `WKUP00001`, `:18201`, AVA1 `:9120`, Minion Web UI `:9180`, suppresses `PSUP00001`) by **PhantomPtr** (`phantomptr/ps5upload` `v14.0.1`) with a custom SVG icon (`assets/ps5upload-icon.svg`).
 * Updated **PSWloader** (`pswloader`, `WKPW00001`) from `v1.4` to `v1.4.1` (same `r6.2.58` loader revision with updated version labels; the upstream MediaTek Wi-Fi and health-check fixes ship in its Windows-side Updater).

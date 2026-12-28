@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="nvBg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0%" stop-color="#141033"/>
+      <stop offset="100%" stop-color="#050712"/>
+    </linearGradient>
+    <linearGradient id="nvFrame" gradientUnits="userSpaceOnUse" x1="90" y1="206" x2="422" y2="380">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="52%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#38e8ff"/>
+    </linearGradient>
+    <linearGradient id="nvLens" gradientUnits="userSpaceOnUse" x1="140" y1="242" x2="372" y2="330">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#38e8ff"/>
+    </linearGradient>
+    <linearGradient id="nvCore" gradientUnits="userSpaceOnUse" x1="256" y1="264" x2="256" y2="308">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#67e8f9"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <filter id="nvGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect id="iconBg" width="512" height="512" rx="108" fill="url(#nvBg)"/>
+  <!-- Wireless VR link arcs -->
+  <path d="M 188 144 Q 256 98 324 144" fill="none" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="12" stroke-linecap="round"/>
+  <path d="M 218 174 Q 256 142 294 174" fill="none" stroke="#38e8ff" stroke-opacity="0.85" stroke-width="12" stroke-linecap="round"/>
+  <!-- Side head-strap anchors -->
+  <path d="M 70 280 L 94 280" fill="none" stroke="#7c3aed" stroke-width="24" stroke-linecap="round"/>
+  <path d="M 418 280 L 442 280" fill="none" stroke="#0ea5e9" stroke-width="24" stroke-linecap="round"/>
+  <!-- VR visor outer glow -->
+  <path d="M 148 206 L 364 206 C 400 206 422 230 422 266 L 422 314 C 422 354 396 380 356 380 L 318 380 C 296 380 282 346 256 346 C 230 346 216 380 194 380 L 156 380 C 116 380 90 354 90 314 L 90 266 C 90 230 112 206 148 206 Z" fill="none" stroke="#7c3aed" stroke-width="24" opacity="0.36" filter="url(#nvGlow)"/>
+  <!-- VR visor shell -->
+  <path d="M 148 206 L 364 206 C 400 206 422 230 422 266 L 422 314 C 422 354 396 380 356 380 L 318 380 C 296 380 282 346 256 346 C 230 346 216 380 194 380 L 156 380 C 116 380 90 354 90 314 L 90 266 C 90 230 112 206 148 206 Z" fill="#0b0f26" stroke="url(#nvFrame)" stroke-width="16" stroke-linejoin="round"/>
+  <!-- Optical bridge -->
+  <path d="M 232 286 L 280 286" fill="none" stroke="#38e8ff" stroke-opacity="0.5" stroke-width="8" stroke-linecap="round"/>
+  <!-- Stereoscopic lenses -->
+  <circle cx="184" cy="286" r="44" fill="#070a1c" stroke="url(#nvLens)" stroke-width="10"/>
+  <circle cx="328" cy="286" r="44" fill="#070a1c" stroke="url(#nvLens)" stroke-width="10"/>
+  <circle cx="184" cy="286" r="20" fill="url(#nvCore)"/>
+  <circle cx="328" cy="286" r="20" fill="url(#nvCore)"/>
+  <circle cx="176" cy="278" r="6" fill="#ffffff" opacity="0.9"/>
+  <circle cx="320" cy="278" r="6" fill="#ffffff" opacity="0.9"/>
+</svg>

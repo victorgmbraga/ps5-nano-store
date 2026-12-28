@@ -92,6 +92,10 @@ Build profiles under `profiles/*.json` download pinned, unmodified upstream ELF 
 - **Upstream & Corresponding Source:** [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) (pinned tag in `profiles/ps5upload.json`)
 - **License:** `GPL-3.0`
 
+### `nexovr` (`profiles/nexovr.json`)
+- **Upstream & Corresponding Source:** [Lilpez/NexoVR](https://github.com/Lilpez/NexoVR) (pinned tag in `profiles/nexovr.json`; `NexoVR-PS5.elf` bundled unmodified as an independent executable spawned in a separate OS process)
+- **License:** `GPL-3.0-or-later` with GPL section 7 additional attribution and naming terms (`Copyright (C) 2026 LPZ`; see upstream `NOTICE.md`, `CREDITS.md`, and `THIRD_PARTY_NOTICES.md`)
+
 ### `pswloader` (`profiles/pswloader.json`) — Noncommercial Notice
 - **Upstream:** [mr-Native/PSWloader](https://github.com/mr-Native/PSWloader) (pinned tag in `profiles/pswloader.json`)
 - **License:** **`PolyForm-Noncommercial-1.0.0`** — <https://polyformproject.org/licenses/noncommercial/1.0.0>

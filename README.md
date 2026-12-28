@@ -171,6 +171,13 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
     <td><code>WKUP00001</code> / <code>18201</code></td>
   </tr>
   <tr>
+    <td><img src="./assets/nexovr-icon.svg" width="40" alt="NexoVR" /></td>
+    <td><b>NexoVR</b><br><sub>by <a href="https://github.com/Lilpez/NexoVR">LPZ</a> &middot; <code>v1.0.1</code></sub></td>
+    <td>Play PS VR2 (and experimental PS VR1) games on Meta Quest (needs Quest APK)</td>
+    <td><code>nexovr</code></td>
+    <td><code>WKNV00001</code> / <code>18202</code></td>
+  </tr>
+  <tr>
     <td><img src="./assets/prosperostore-icon.svg" width="40" alt="ProsperoStore" /></td>
     <td><b>ProsperoStore</b><br><sub>by <a href="https://github.com/darkxex/ProsperoStore">darkxex</a> &middot; <code>v1.000.124</code></sub></td>
     <td>Native PS5 homebrew app store (works with Nano JB, or ShadowMountPlus &amp; <code>elfldr :9021</code>)</td>
@@ -289,7 +296,7 @@ Each `profiles/<name>.json` defines one independent homescreen shortcut: **Title
   "id": "klogsrv",
   "app_name": "Kernel Log",
   "title_id": "WKKL00001",
-  "port": 18202,
+  "port": 18203,
   "thread_name": "wkkl.elf",
   "elf_prefix": "nano-store-klogsrv",
   "icon": "assets/icon.svg",
@@ -312,7 +319,7 @@ Each `profiles/<name>.json` defines one independent homescreen shortcut: **Title
   - `"display_location": 138` + `"sort_priority": 50`: place it in the first slot of the **Games** tab.
   - `"web_ui": { "port": 8888, "path": "/", "probe_path": "/icon0.png", "auto_open": true }`: enable the single-shortcut Web UI fast path.
   - `"suppress_app_ids": ["FMGR88888"]`: stop unmodified upstream daemons from installing a duplicate tile.
-- **Reserved Title IDs and ports:** upstream `WKAL00001`/`18181`, remote-loader `WKRL00001`/`18180`, **Nano JB** `WKKS00001`/`18182`, the Store HTTP port `18199`, and every Title ID and port in the [table above](#included-shortcuts) (`18183`–`18201`).
+- **Reserved Title IDs and ports:** upstream `WKAL00001`/`18181`, remote-loader `WKRL00001`/`18180`, **Nano JB** `WKKS00001`/`18182`, the Store HTTP port `18199`, and every Title ID and port in the [table above](#included-shortcuts) (`18183`–`18202`).
 
 ## Credits
 

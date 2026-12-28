@@ -57,6 +57,7 @@ def main():
         "disk-space-analyzer",
         "date-time-sync",
         "ps5upload",
+        "nexovr",
         "prosperostore",
         "nano-store",
     }
@@ -210,6 +211,18 @@ def main():
     require(ps5up["web_ui"] and ps5up["web_ui"]["port"] == 9180 and ps5up["web_ui"]["auto_open"] is True,
             "ps5upload must configure web_ui on :9180 with auto_open")
     require(ps5up["suppress_app_ids"] == ["PSUP00001"], "ps5upload must suppress duplicate PSUP00001 shortcut")
+
+    nv = profile_config.load_profile("nexovr", env={})
+    require(nv["app_name"] == "NexoVR", f"unexpected nexovr app_name: {nv['app_name']}")
+    require(nv["title_id"] == "WKNV00001" and nv["port"] == 18202, "unexpected nexovr identity")
+    require(nv["thread_name"] == "wknv.elf", f"unexpected nexovr thread_name: {nv['thread_name']}")
+    require(nv["elf_prefix"] == "nano-store-nexovr", f"unexpected nexovr elf_prefix: {nv['elf_prefix']}")
+    require(nv["author"] == "LPZ", f"unexpected nexovr author: {nv['author']}")
+    require(nv["payload"]["repo"] == "Lilpez/NexoVR", "unexpected nexovr repo")
+    require(nv["payload"]["asset"] == "NexoVR-PS5.elf", "unexpected nexovr asset")
+    require(nv["payload"]["process_name"] == "nexovr.elf", "unexpected nexovr process_name")
+    require(nv["web_ui"] is None, "nexovr is a resident VR daemon and should not configure web_ui")
+    require(nv["suppress_app_ids"] == [], "nexovr should not suppress any external Title ID")
 
     pstore = profile_config.load_profile("prosperostore", env={})
     require(pstore["kind"] == "homebrew_zip", f"unexpected prosperostore kind: {pstore['kind']}")
