@@ -142,22 +142,29 @@ static int write_marker_file(const char *path) {
 }
 
 static int has_marker_prefix(const char *path) {
-    struct stat st;
-    if (lstat(path, &st) != 0)
-        return 0;
-    if (!S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 256)
-        return 0;
-
-    int flags = O_RDONLY;
+    int flags = O_RDONLY | O_NONBLOCK;
 #ifdef O_NOFOLLOW
     flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
 #endif
     int fd = open(path, flags);
     if (fd < 0)
         return 0;
 
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || st.st_size > 256) {
+        close(fd);
+        return 0;
+    }
+
     char buf[64];
-    ssize_t got = read(fd, buf, sizeof(buf) - 1);
+    ssize_t got;
+    do {
+        got = read(fd, buf, sizeof(buf) - 1);
+    } while (got < 0 && errno == EINTR);
     close(fd);
     if (got <= 0)
         return 0;

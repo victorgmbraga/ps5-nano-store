@@ -131,11 +131,19 @@ static void test_safety_guards(const char *root) {
     assert(lstat(sym_path, &st) == 0 && S_ISLNK(st.st_mode));
     assert(lstat(outside, &st) == 0 && S_ISREG(st.st_mode));
 
-    /* Release must NOT remove unrelated regular files, symlinks, or directories. */
-    assert(wkal_suppress_release(apps, "USER00001,REAL00001,FMGR88888") == 0);
+    /* Release must NOT remove unrelated regular files, symlinks (even to a genuine
+     * marker file), or directories. */
+    char marker_target[320], marker_sym[320];
+    snprintf(marker_target, sizeof(marker_target), "%s/real_marker.txt", root);
+    snprintf(marker_sym, sizeof(marker_sym), "%s/SYMK00001", apps);
+    write_file(marker_target, WKAL_SUPPRESS_MARKER);
+    assert(symlink(marker_target, marker_sym) == 0);
+    assert(wkal_suppress_release(apps, "USER00001,REAL00001,FMGR88888,SYMK00001") == 0);
     assert(lstat(user_file, &st) == 0 && S_ISREG(st.st_mode));
     assert(lstat(real_dir, &st) == 0 && S_ISDIR(st.st_mode));
     assert(lstat(sym_path, &st) == 0 && S_ISLNK(st.st_mode));
+    assert(lstat(marker_sym, &st) == 0 && S_ISLNK(st.st_mode));
+    assert(lstat(marker_target, &st) == 0 && S_ISREG(st.st_mode));
 
     /* Refuses symlinked apps_root directory (with or without trailing slash). */
     char root_link[256], root_link_slash[260];
