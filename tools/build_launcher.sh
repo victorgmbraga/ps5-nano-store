@@ -85,6 +85,9 @@ for idx, p in enumerate(payloads):
 
     with open(src, "rb") as f:
         raw = f.read()
+    if len(raw) < 4 or raw[:4] != b"\x7fELF":
+        print(f"Error: {src} is not a valid ELF binary.", file=sys.stderr)
+        sys.exit(1)
 
     co = zlib.compressobj(level=9, wbits=-15)
     comp = co.compress(raw) + co.flush()

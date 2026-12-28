@@ -76,6 +76,12 @@ tar xf curl.tar.xz
 
 echo "=== 4. Deploying Mozilla CA bundle ==="
 mkdir -p "$TARGET/etc"
-wget -q -O "$TARGET/etc/ca-bundle.crt" https://curl.se/ca/cacert.pem
+wget -q -O "$TEMPDIR/ca-bundle.crt" https://curl.se/ca/cacert.pem
+if [ ! -s "$TEMPDIR/ca-bundle.crt" ] || ! grep -q "BEGIN CERTIFICATE" "$TEMPDIR/ca-bundle.crt"; then
+    echo "Error: downloaded Mozilla CA bundle is empty or invalid" >&2
+    exit 1
+fi
+chmod 0644 "$TEMPDIR/ca-bundle.crt"
+mv -f "$TEMPDIR/ca-bundle.crt" "$TARGET/etc/ca-bundle.crt"
 
 echo "PS5 SDK dependencies (libmicrohttpd, mbedTLS, libcurl, ca-bundle.crt) installed."

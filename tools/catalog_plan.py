@@ -48,6 +48,7 @@ ENGINE_EXACT_PATHS = {
     "assets/param.json.template",
     "tools/build_launcher.sh",
     "tools/build_modular_page.py",
+    "tools/build_sdk_deps.sh",
     "tools/download_deps.sh",
     "tools/download_sqlite.sh",
     "tools/gen_file_registry.py",

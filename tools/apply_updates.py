@@ -200,10 +200,14 @@ def inspect_downloaded_homebrew_zip(raw_bytes, asset_name, title_id, zip_root=""
                 name = info.filename
                 if not name or name.startswith("/") or "\\" in name or "//" in name:
                     raise ValueError(f"{asset_name}: unsafe archive entry path {name!r}")
+                if len(name) >= 384:
+                    raise ValueError(f"{asset_name}: archive entry path too long ({len(name)} bytes)")
                 if any(ord(ch) < 0x20 for ch in name):
                     raise ValueError(f"{asset_name}: control character in archive entry path {name!r}")
                 trimmed = name[:-1] if name.endswith("/") else name
                 parts = trimmed.split("/") if trimmed else []
+                if len(parts) > 16:
+                    raise ValueError(f"{asset_name}: archive entry nesting exceeds 16 levels: {name!r}")
                 if any(seg in ("", ".", "..") for seg in parts):
                     raise ValueError(f"{asset_name}: traversal archive entry path {name!r}")
                 if info.flag_bits & 0x1:

@@ -1105,6 +1105,21 @@ def main():
                 bad_pkg_tid = True
             require(bad_pkg_tid, "homebrew_zip titleId mismatch must be rejected")
 
+            # Excessive nesting (>16 segments) in homebrew_zip must be rejected for parity with store/zip_extract.c
+            deep_buf = io.BytesIO()
+            with zipfile.ZipFile(deep_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("PPSA99000/eboot.bin", b"\x7fELFprospero-test")
+                zf.writestr("PPSA99000/sce_sys/param.json", json.dumps({"titleId": "PPSA99000"}))
+                zf.writestr("PPSA99000/" + "/".join(f"d{i}" for i in range(17)) + "/x.bin", b"x")
+            deep_rejected = False
+            try:
+                apply_updates.inspect_downloaded_homebrew_zip(
+                    deep_buf.getvalue(), "PPSA99000.zip", title_id="PPSA99000", zip_root="PPSA99000"
+                )
+            except ValueError:
+                deep_rejected = True
+            require(deep_rejected, "homebrew_zip with >16 nesting depth must be rejected")
+
             pkg_prof_copy = os.path.join(upd_tmp, "prosperostore.json")
             shutil.copy2(os.path.join(ROOT, "profiles", "prosperostore.json"), pkg_prof_copy)
             apply_updates.apply_package_update_to_json(pkg_prof_copy, "v1.000.125", "PPSA99000.zip", pkg_insp)
@@ -1194,15 +1209,19 @@ def main():
         require(check_updates._extract_sha256({"digest": "sha256:" + "z" * 64}) == "", "non-hex digest must be rejected")
         require(check_updates._extract_sha256({"digest": "sha256:" + "A" * 64}) == "a" * 64, "valid hex digest failed")
 
-        # HTTP downgrade redirect in apply_updates must be refused
-        redir_blocked = False
-        try:
-            apply_updates._HttpsOnlyRedirectHandler().redirect_request(
-                None, None, 302, "Found", {}, "http://evil.example/payload.elf"
-            )
-        except ValueError:
-            redir_blocked = True
-        require(redir_blocked, "non-HTTPS redirect must be rejected by apply_updates")
+        # HTTP downgrade redirect in apply_updates and check_updates must be refused
+        for mod_name, handler in (
+            ("apply_updates", apply_updates._HttpsOnlyRedirectHandler()),
+            ("check_updates", check_updates._HttpsOnlyRedirectHandler()),
+        ):
+            redir_blocked = False
+            try:
+                handler.redirect_request(
+                    None, None, 302, "Found", {}, "http://evil.example/payload.elf"
+                )
+            except ValueError:
+                redir_blocked = True
+            require(redir_blocked, f"non-HTTPS redirect must be rejected by {mod_name}")
 
     print("Profile checks passed: validation, PNG icons, update checker, upstream isolation, custom shortcut staging and collision guards.")
 

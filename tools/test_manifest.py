@@ -392,7 +392,7 @@ def test_catalog_plan():
     )
     require(r_store["catalog_profiles"] == [] and r_store["reason"] == "store-only", f"bad store-only plan: {r_store}")
 
-    # Engine change rebuilds ALL utility apps
+    # Engine change rebuilds ALL utility apps (including SDK dependency updates)
     r_engine = plan_store_release(
         changed_files=["src/main.c"],
         existing_manifest=existing,
@@ -400,6 +400,14 @@ def test_catalog_plan():
         profiles=profiles,
     )
     require(r_engine["catalog_profiles"] == util_ids and r_engine["engine_changed"] is True, f"bad engine plan: {r_engine}")
+
+    r_sdk_deps = plan_store_release(
+        changed_files=["tools/build_sdk_deps.sh"],
+        existing_manifest=existing,
+        rebuild_catalog="auto",
+        profiles=profiles,
+    )
+    require(r_sdk_deps["catalog_profiles"] == util_ids and r_sdk_deps["engine_changed"] is True, f"bad build_sdk_deps plan: {r_sdk_deps}")
 
     # Catalog release notes rendering
     elfldr_ver = next(p["app_version"] for p in profiles if p["id"] == "elfldr")
@@ -558,6 +566,8 @@ const baseStatus = {
 };
 
 let statusMode = 'ok';
+let iconsMode = 'ok';
+let iconsFetchCount = 0;
 let exitStatus = 409;
 let closed = 0;
 const timers = [];
@@ -577,6 +587,10 @@ const sandbox = {
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(baseStatus)) };
     }
     if (url === '/api/icons') {
+      iconsFetchCount++;
+      if (iconsMode === 'fail') {
+        return { ok: false, status: 500, json: async () => ({ ok: false }) };
+      }
       return {
         ok: true,
         status: 200,
@@ -584,7 +598,11 @@ const sandbox = {
           schema: 1,
           icons: {
             'nano-store': '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+            'elfldr': '<svg><foreignObject>bad</foreignObject></svg>',
             'evil-icon': '<svg><script>alert(1)</script></svg>',
+            'evil-js': '<svg><a href="javascript:alert(1)"></a></svg>',
+            'evil-on': '<svg onload="alert(1)"></svg>',
+            '__proto__': '<svg><rect/></svg>',
           },
         }),
       };
@@ -614,6 +632,21 @@ const flush = async () => {
   assert(elements.appsGrid.innerHTML.includes('Nano Store'));
   assert(elements.brandIcon.src.includes(encodeURIComponent('<rect width="10" height="10"/>')), 'brandIcon must refresh from dynamic icons');
   assert(!elements.appsGrid.innerHTML.includes('alert(1)'), 'script-bearing SVG must never be accepted');
+  assert(!elements.appsGrid.innerHTML.includes('foreignObject'), 'foreignObject SVG must never replace elfldr icon');
+  assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, 'evil-icon'), false);
+  // Prototype key lookup (e.g. profile id 'constructor') must fall back to default icon, never Function.toString
+  baseStatus.profiles.push({
+    id: 'constructor', variant_of: '', app_name: 'ProtoTest', author: 'test', title_id: 'WKPT00001',
+    port: 18210, placement: 'media', hide_after_launch: false, summary: 'test', release_version: '1',
+    release_tag: 'v1', repo: 'victorgmbraga/ps5-nano-store', size: 100, installed: false,
+    title_installed: false, legacy: false, installed_version: '', update_available: false,
+  });
+  timers[timers.length - 1].fn();
+  await flush();
+  assert(!elements.appsGrid.innerHTML.includes('native%20code'), 'prototype property must never leak into icon data URI');
+  baseStatus.profiles.pop();
+  timers[timers.length - 1].fn();
+  await flush();
 
   // Identical poll must NOT rewrite appsGrid.innerHTML (preserves PS5 controller focus!)
   const writesBefore = elements.appsGrid.htmlWrites;
@@ -622,6 +655,17 @@ const flush = async () => {
   pollTimer.fn();
   await flush();
   assert.equal(elements.appsGrid.htmlWrites, writesBefore, 'unchanged status poll must not rewrite appsGrid.innerHTML');
+
+  // Failing /api/icons on a new catalog stamp must retry at most once (no endless 4s loop)
+  iconsMode = 'fail';
+  iconsFetchCount = 0;
+  baseStatus.generated_at = '2026-12-28T00:00:00Z';
+  for (let i = 0; i < 4; i++) {
+    timers[timers.length - 1].fn();
+    await flush();
+  }
+  assert.equal(iconsFetchCount, 2, 'failed /api/icons must cap retries at 1 automatic retry per stamp');
+  iconsMode = 'ok';
 
   // Transient HTTP 500 on /api/status must NOT wipe catalog state
   statusMode = '500';
