@@ -903,6 +903,35 @@ def main():
             f"include_prereleases=True should detect prerelease: {res_inc_pre}",
         )
 
+        # Profiles with per-profile include_prereleases=true (e.g. pswloader) must still pick up
+        # newer GitHub prereleases even when currently pinned to a stable release.
+        psw_stable = json.loads(json.dumps(psw))
+        psw_stable["payload"]["tag"] = "v1.4.22"
+        psw_stable["payload"]["sha256"] = "1" * 64
+        mock_psw_pre = [
+            {
+                "tag_name": "v1.4.4",
+                "draft": False,
+                "prerelease": True,
+                "html_url": "https://example.invalid/psw-pre",
+                "published_at": "2026-12-31T00:00:00Z",
+                "assets": [{"name": "PSWloader.elf", "digest": "sha256:" + "a" * 64}],
+            },
+            {
+                "tag_name": "v1.4.22",
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://example.invalid/psw-stable",
+                "published_at": "2026-12-26T00:00:00Z",
+                "assets": [{"name": "PSWloader.elf", "digest": "sha256:" + "1" * 64}],
+            },
+        ]
+        res_psw_pre = check_updates.compare_profile_release(psw_stable, mock_psw_pre)
+        require(
+            res_psw_pre["update_available"] is True and res_psw_pre["latest_tag"] == "v1.4.4",
+            f"pswloader include_prereleases opt-in should detect prerelease: {res_psw_pre}",
+        )
+
         # Profile pinned to a GitHub prerelease without a prerelease tag suffix (e.g. websrv v0.35)
         # must stay on v0.35 instead of downgrading to an older stable v0.34.
         mock_pinned_pre = [

@@ -137,6 +137,33 @@ def iter_github_sources(profile):
             yield payload
 
 
+def _allows_prereleases(profile, payload):
+    if bool(profile.get("include_prereleases")) or bool((payload or {}).get("include_prereleases")):
+        return True
+    source_path = profile.get("source_path")
+    if not source_path or not os.path.isfile(source_path):
+        return False
+    try:
+        with open(source_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("include_prereleases") is True:
+        return True
+    if isinstance(raw.get("package"), dict) and raw["package"].get("include_prereleases") is True:
+        return True
+    if isinstance(raw.get("payload"), dict) and raw["payload"].get("include_prereleases") is True:
+        return True
+    if isinstance(raw.get("payloads"), list):
+        pname = (payload or {}).get("name")
+        for item in raw["payloads"]:
+            if isinstance(item, dict) and item.get("name") == pname and item.get("include_prereleases") is True:
+                return True
+    return False
+
+
 def compare_profile_release(profile, releases, payload=None, include_prereleases=False):
     payload = payload or profile.get("payload") or profile.get("package")
     label = (
@@ -153,7 +180,12 @@ def compare_profile_release(profile, releases, payload=None, include_prereleases
             pinned_is_pre = bool(rel_item.get("prerelease"))
             break
 
-    allow_pre = include_prereleases or is_prerelease_tag(payload.get("tag")) or pinned_is_pre
+    allow_pre = (
+        include_prereleases
+        or _allows_prereleases(profile, payload)
+        or is_prerelease_tag(payload.get("tag"))
+        or pinned_is_pre
+    )
     rel, asset = select_release_asset(
         releases,
         payload["asset"],
