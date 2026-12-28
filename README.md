@@ -60,7 +60,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/ps5-linux-icon.svg" width="40" alt="PS5 Linux" /></td>
-    <td><b>PS5 Linux</b><br><sub>by <a href="https://github.com/VivaLaVent/ps5-bazzite-deck">VivaLaVent</a> &middot; <code>v3.5.14</code></sub></td>
+    <td><b>PS5 Linux</b><br><sub>by <a href="https://github.com/VivaLaVent/ps5-bazzite-deck">VivaLaVent</a> &middot; <code>v3.5.24</code></sub></td>
     <td>Linux kernel bootloader</td>
     <td><code>ps5-linux</code></td>
     <td><code>WKLN00001</code> / <code>18184</code></td>
