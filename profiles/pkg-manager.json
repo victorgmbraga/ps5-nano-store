@@ -19,9 +19,9 @@
     "name": "PKG Manager",
     "process_name": "pkgmgr.elf",
     "repo": "itsPLK/ps5-pkg-manager",
-    "tag": "v1.5.1",
-    "asset": "pkg-manager_v1.5.1.elf",
-    "sha256": "82e3548edcc41419b644482cccaef65689334fc0315dc20247f48b90bf182dca",
+    "tag": "v1.5.2",
+    "asset": "pkg-manager_v1.5.2.elf",
+    "sha256": "ca0917b574e5ddf9bfc9569e4bbda982486bcb143dd3a0574daa859b555e67d4",
     "deduplicate": true
   }
 }

@@ -20,9 +20,9 @@
     "name": "PS5Upload",
     "process_name": "ps5upload.elf",
     "repo": "phantomptr/ps5upload",
-    "tag": "v14.0.14",
-    "asset": "ps5upload-14.0.14.elf",
-    "sha256": "2427be05dea27187101cb068672e4329243a5bdb6f74814577e0cd1ba2b13e7f",
+    "tag": "v14.0.15",
+    "asset": "ps5upload-14.0.15.elf",
+    "sha256": "2a550b9f2e798525a274ae69b7d5d6712d7688ff3fa2bcf2d84b14b83502ad0f",
     "deduplicate": true
   }
 }
