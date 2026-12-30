@@ -53,7 +53,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/pswloader-icon.svg" width="40" alt="PSWloader" /></td>
-    <td><b>PSWloader</b><br><sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.3.1</code></sub></td>
+    <td><b>PSWloader</b><br><sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.4-beta.1</code></sub></td>
     <td>Windows UEFI bootloader</td>
     <td><code>pswloader</code></td>
     <td><code>WKPW00001</code> / <code>18183</code></td>
@@ -109,7 +109,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/pkg-manager-icon.svg" width="40" alt="PKG Manager" /></td>
-    <td><b>PKG Manager</b> 🌐<br><sub>by <a href="https://github.com/itsPLK/ps5-pkg-manager">itsPLK</a> &middot; <code>v1.5.1</code></sub></td>
+    <td><b>PKG Manager</b> 🌐<br><sub>by <a href="https://github.com/itsPLK/ps5-pkg-manager">itsPLK</a> &middot; <code>v1.5.2</code></sub></td>
     <td>USB, disc &amp; SMB PKG installer <code>:8844</code></td>
     <td><code>pkg-manager</code></td>
     <td><code>WKPK00001</code> / <code>18192</code></td>
@@ -144,7 +144,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/ps4mount-icon.svg" width="40" alt="PS4Mount" /></td>
-    <td><b>PS4Mount</b> 🌐<br><sub>by <a href="https://github.com/gasb07/ps4mount">gasb07</a> &middot; <code>v0.8.0</code></sub></td>
+    <td><b>PS4Mount</b> 🌐<br><sub>by <a href="https://github.com/gasb07/ps4mount">gasb07</a> &middot; <code>v0.8.1</code></sub></td>
     <td>Run PS4 FPKGs from USB <code>:8770</code> (requires Nano JB)</td>
     <td><code>ps4mount</code></td>
     <td><code>WKPM00001</code> / <code>18197</code></td>
@@ -158,21 +158,21 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/date-time-sync-icon.svg" width="40" alt="Date &amp; Time Sync" /></td>
-    <td><b>Date &amp; Time Sync</b><br><sub>by <a href="https://github.com/kerrdec97/ps5-date-time-sync">kerrdec97</a> &middot; <code>v1.0.0</code></sub></td>
+    <td><b>Date &amp; Time Sync</b><br><sub>by <a href="https://github.com/kerrdec97/ps5-date-time-sync">kerrdec97</a> &middot; <code>v1.1.0</code></sub></td>
     <td>One-shot NTP clock sync</td>
     <td><code>date-time-sync</code></td>
     <td><code>WKDT00001</code> / <code>18200</code></td>
   </tr>
   <tr>
     <td><img src="./assets/ps5upload-icon.svg" width="40" alt="PS5Upload" /></td>
-    <td><b>PS5Upload</b> 🌐<br><sub>by <a href="https://github.com/phantomptr/ps5upload">PhantomPtr</a> &middot; <code>v14.0.14</code></sub></td>
+    <td><b>PS5Upload</b> 🌐<br><sub>by <a href="https://github.com/phantomptr/ps5upload">PhantomPtr</a> &middot; <code>v14.0.17</code></sub></td>
     <td>Transfer &amp; console suite <code>:9120</code> / Web UI <code>:9180</code></td>
     <td><code>ps5upload</code></td>
     <td><code>WKUP00001</code> / <code>18201</code></td>
   </tr>
   <tr>
     <td><img src="./assets/nexovr-icon.svg" width="40" alt="NexoVR" /></td>
-    <td><b>NexoVR</b><br><sub>by <a href="https://github.com/Lilpez/NexoVR">LPZ</a> &middot; <code>v1.0.1</code></sub></td>
+    <td><b>NexoVR</b><br><sub>by <a href="https://github.com/Lilpez/NexoVR">LPZ</a> &middot; <code>v1.0.2</code></sub></td>
     <td>Play PS VR2 (and experimental PS VR1) games on Meta Quest (needs Quest APK)</td>
     <td><code>nexovr</code></td>
     <td><code>WKNV00001</code> / <code>18202</code></td>

@@ -10,9 +10,9 @@
     "name": "PS5 Date & Time Sync",
     "process_name": "date-time-sync.elf",
     "repo": "kerrdec97/ps5-date-time-sync",
-    "tag": "v1.0.0",
+    "tag": "v1.1.0",
     "asset": "ps5-date-time-sync.elf",
-    "sha256": "91806229803845930b2173174e1afeadf509e4c171f6396788f929558fad6849",
+    "sha256": "c6c9633615f0d6b1bdaae9195b3eefac8df5f3c7f1179117c92ac93f2c329357",
     "deduplicate": true
   }
 }

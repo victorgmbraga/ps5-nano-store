@@ -19,9 +19,9 @@
     "name": "PS4Mount",
     "process_name": "ps4mount.elf",
     "repo": "gasb07/ps4mount",
-    "tag": "v0.8.0",
+    "tag": "v0.8.1",
     "asset": "ps4mount.elf",
-    "sha256": "2f7d548cdb5c2beba631299fa9f1e5c18cca65c648443f9f36ffab9940a6a5ac",
+    "sha256": "0d7bc2af52deb711caaa9bbb8eccfa882acdf72650e224d8b04be4b61ab18bed",
     "deduplicate": true
   }
 }
