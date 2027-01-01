@@ -19,9 +19,9 @@
     "name": "Web File Manager",
     "process_name": "web-file-mgr.elf",
     "repo": "owendswang/ps5-web-file-manager",
-    "tag": "v1.18",
-    "asset": "web-file-mgr-v1.18.elf",
-    "sha256": "256cea35bffa7e3135561af3dab61e6aa258e91ecd6b6b41348e9a5f382cd9f8",
+    "tag": "v1.19",
+    "asset": "web-file-mgr-v1.19.elf",
+    "sha256": "c1f6cbbb0d38036cb86cb3e76c82e7bdf47d9cb108df84aca08d91b30db4712c",
     "deduplicate": true
   }
 }

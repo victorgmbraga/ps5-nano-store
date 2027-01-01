@@ -16,9 +16,9 @@
     "name": "Garlic Save Manager",
     "process_name": "garlic-savemgr.elf",
     "repo": "earthonion/garlic-savemgr",
-    "tag": "v2.0.12",
+    "tag": "v2.0.21",
     "asset": "garlic-savemgr.elf",
-    "sha256": "5a85e5a2fa78b0bc8663d9c228fdd8274d6b49220b21c8439c1e124c2e4ac3cc",
+    "sha256": "4cb5cd6b8f186c99cd5f6bfbdacdd1b33d09d80e8ccdd199c3c565b3b295c41a",
     "deduplicate": true
   }
 }

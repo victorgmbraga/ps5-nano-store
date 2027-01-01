@@ -53,7 +53,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/pswloader-icon.svg" width="40" alt="PSWloader" /></td>
-    <td><b>PSWloader</b><br><sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.4-beta.1</code></sub></td>
+    <td><b>PSWloader</b><br><sub>by <a href="https://github.com/mr-Native/PSWloader">mr-Native</a> &middot; <code>v1.4.4</code></sub></td>
     <td>Windows UEFI bootloader</td>
     <td><code>pswloader</code></td>
     <td><code>WKPW00001</code> / <code>18183</code></td>
@@ -95,7 +95,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/web-file-manager-icon.svg" width="40" alt="File Manager" /></td>
-    <td><b>File Manager</b> 🌐<br><sub>by <a href="https://github.com/owendswang/ps5-web-file-manager">owendswang</a> &middot; <code>v1.18</code></sub></td>
+    <td><b>File Manager</b> 🌐<br><sub>by <a href="https://github.com/owendswang/ps5-web-file-manager">owendswang</a> &middot; <code>v1.19</code></sub></td>
     <td>Web file manager <code>:8888</code></td>
     <td><code>web-file-manager</code></td>
     <td><code>WKFM00001</code> / <code>18189</code></td>
@@ -116,7 +116,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/garlic-savemgr-icon.svg" width="40" alt="Garlic Save Manager" /></td>
-    <td><b>Garlic Save Manager</b> 🌐<br><sub>by <a href="https://github.com/earthonion/garlic-savemgr">earthonion</a> &middot; <code>v2.0.12</code></sub></td>
+    <td><b>Garlic Save Manager</b> 🌐<br><sub>by <a href="https://github.com/earthonion/garlic-savemgr">earthonion</a> &middot; <code>v2.0.21</code></sub></td>
     <td>Save decrypt/encrypt <code>:8082</code></td>
     <td><code>garlic-savemgr</code></td>
     <td><code>WKGS00001</code> / <code>18193</code></td>
@@ -151,7 +151,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/disk-space-analyzer-icon.svg" width="40" alt="Disk Space Analyzer" /></td>
-    <td><b>Disk Space Analyzer</b> 🌐<br><sub>by <a href="https://github.com/igorwojda/ps5-disk-space-analyzer">igorwojda</a> &middot; <code>v1.6.2</code></sub></td>
+    <td><b>Disk Space Analyzer</b> 🌐<br><sub>by <a href="https://github.com/igorwojda/ps5-disk-space-analyzer">igorwojda</a> &middot; <code>v1.7.0</code></sub></td>
     <td>Storage analyzer <code>:8833</code></td>
     <td><code>disk-space-analyzer</code></td>
     <td><code>WKDA00001</code> / <code>18198</code></td>
@@ -165,7 +165,7 @@ All shortcuts are placed in the **Media** tab, except **Nano JB** (**Games** tab
   </tr>
   <tr>
     <td><img src="./assets/ps5upload-icon.svg" width="40" alt="PS5Upload" /></td>
-    <td><b>PS5Upload</b> 🌐<br><sub>by <a href="https://github.com/phantomptr/ps5upload">PhantomPtr</a> &middot; <code>v14.0.17</code></sub></td>
+    <td><b>PS5Upload</b> 🌐<br><sub>by <a href="https://github.com/phantomptr/ps5upload">PhantomPtr</a> &middot; <code>v14.0.25</code></sub></td>
     <td>Transfer &amp; console suite <code>:9120</code> / Web UI <code>:9180</code></td>
     <td><code>ps5upload</code></td>
     <td><code>WKUP00001</code> / <code>18201</code></td>
