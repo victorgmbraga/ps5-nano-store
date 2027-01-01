@@ -19,9 +19,9 @@
     "name": "Disk Space Analyzer",
     "process_name": "disk-space-an.elf",
     "repo": "igorwojda/ps5-disk-space-analyzer",
-    "tag": "v1.6.2",
-    "asset": "disk-space-analyzer-v1.6.2.elf",
-    "sha256": "06d94faabf2bebde1b6fd4733ecdb2cdca488717228a92a9b70f09acd6a906fc",
+    "tag": "v1.7.0",
+    "asset": "disk-space-analyzer-v1.7.0.elf",
+    "sha256": "fb2e7e7ce6a8a33ff8e1f86ba65748bfc52063c51b1ff4c80aadb94a8cd5923e",
     "deduplicate": true
   }
 }
